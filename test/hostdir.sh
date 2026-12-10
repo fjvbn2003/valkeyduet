@@ -20,7 +20,8 @@ hostdir_rm() {
   if [ "$CT" = podman ]; then $CT unshare rm -rf "$D"
   else $CT run --rm --name vd-try --entrypoint sh -v "$D:/d" "$IMG" -c 'find /d -mindepth 1 -delete' && rmdir "$D"; fi
 }
-# node B with the rig's options, but its data in the host directory
+# node B with the rig's options, but its data in the host directory.
+# node_opts prints a list of options, which has to be split into words.
 # shellcheck disable=SC2046
 up_b_hostdir() { $V up --role replica $(node_opts b | sed "s#--data vd-b-data#--data $D#") "$@"; }
 
@@ -35,7 +36,7 @@ fill a 10000 base:; same_offset 10
 echo "== node B on a host directory"
 Vb down >/dev/null; $CT volume rm -f vd-b-data >/dev/null
 mkdir -p "$D"
-$V up --role replica $(node_opts b | sed "s#--data vd-b-data#--data $D#") --dry-run | sed -n '2p' | grep -o -- "-v [^ ]*data-b[^ ]*" | sed "s#$WORK#.work#; s/^/  the data mount as \`up\` passes it to the runtime: /"
+up_b_hostdir --dry-run | sed -n '2p' | grep -o -- "-v [^ ]*data-b[^ ]*" | sed "s#$WORK#.work#; s/^/  the data mount as \`up\` passes it to the runtime: /"
 out=$(up_b_hostdir 2>&1); rc=$?; echo "$out" | sed 's/^/  | /'
 [ $rc = 0 ] && [ "$(q b dbsize)" = 10000 ] && ok "up with --data as a host directory started the replica and it copied the 10000 keys" || bad "up with a host directory (rc=$rc, keys on B: $(q b dbsize))"
 wait_healthy && ok "status HEALTHY on both nodes" || bad "not healthy"
