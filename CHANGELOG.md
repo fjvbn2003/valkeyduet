@@ -11,9 +11,8 @@ Nothing yet.
 
 ## [0.1.0] - not tagged yet
 
-The first version. As of 2026-12-11 the code and the measurements below are
-complete and the repository has not been published. The tag `v0.1.0` will be
-made on the day it is published, and this heading then gets that date.
+The first version. The tag `v0.1.0` is made on the day the repository is made
+public, and this heading then gets that date.
 
 ### Added
 
@@ -72,9 +71,15 @@ them mean is in [`docs/scenarios.md`](docs/scenarios.md).
 | 2026-12-10T18:53:07Z | the same | the same | `hostdir.sh` | 9 ok, 0 failed |
 | 2026-12-10T18:53:30Z | the same | the same | `walkthrough.sh` | completed |
 | 2026-12-10T18:54:15Z | the same | the same | `offline.sh` | 7 ok, 0 failed |
+| 2026-12-10T19:37:39Z | CI, GitHub-hosted runner `ubuntu-24.04` (x86_64, Ubuntu 24.04.5 LTS), Docker engine 28.0.4 | 9.2.2, image id `sha256:80a99d0da7e6849533d851751302285eac5204ba06c24db3a3763e01eb4336aa` | `scenarios.sh` | 87 ok, 0 failed, 806 s; the systemd half of t11 skipped |
+| 2026-12-10T19:51:07Z | the same | the same | `hostdir.sh` | 9 ok, 0 failed |
+| 2026-12-10T19:37:38Z | CI, a runner of the same image, rootless Podman 4.9.3 | 9.2.2, image id `sha256:80a99d0da7e6849533d851751302285eac5204ba06c24db3a3763e01eb4336aa` | `scenarios.sh` | 92 ok, 0 failed, 800 s |
+| 2026-12-10T19:51:04Z | the same | the same | `hostdir.sh` | 9 ok, 0 failed |
 
 On both hosts the pull of `docker.io/valkey/valkey:9.2` resolved to the index
 digest `sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91`.
+The CI logs list the same digest. The lint job of the CI run checked the test
+scripts with ShellCheck at level `warning` and reported nothing.
 
 In every run the two nodes were containers on one machine.
 
@@ -98,9 +103,8 @@ In every run the two nodes were containers on one machine.
 - Two separate hosts with a real network between them.
 - A reboot or power loss of a host.
 - Valkey versions other than 9.2.2, and Redis.
-- Docker on Linux, Podman on macOS, Quadlet on arm64.
+- Podman on macOS, Quadlet on arm64, and Docker on Linux outside CI.
 - A `bundle` file made by one runtime and loaded by the other.
 - TLS, which valkeyduet does not configure.
-- The CI workflow, which has never run, and `shellcheck` on the test scripts.
 - Data sets larger than 200001 keys, values larger than 8 MiB, and clock
   differences between the nodes.

@@ -3,7 +3,10 @@
 The saved output of the runs that the documentation quotes. A number in
 `README.md`, `docs/`, `examples/` or `CHANGELOG.md` should be findable in one
 of these files. The logs are the output as it was printed; none was edited.
-The two notes files collect what the commands that started the runs printed,
+The five `0.1.0-ci-ubuntu-…` files were cut out of the logs of one GitHub
+Actions run: the time the runner puts before every line and the runner's own
+lines around each step were removed, nothing else.
+The notes files collect what the commands that started the runs printed,
 under headings that were added afterwards.
 
 ## How to read a header
@@ -55,9 +58,15 @@ The runs valkeyduet 0.1.0 is released with.
 | [`0.1.0-arm64-docker-walkthrough.log`](0.1.0-arm64-docker-walkthrough.log) | `test/walkthrough.sh` | 2026-12-10T18:53:30Z | the same | completed |
 | [`0.1.0-arm64-docker-offline.log`](0.1.0-arm64-docker-offline.log) | `test/offline.sh` | 2026-12-10T18:54:15Z | the same | 7 ok, 0 failed |
 | [`0.1.0-arm64-docker-notes.txt`](0.1.0-arm64-docker-notes.txt) | each script's exit status and wall time, the registry's listing of the tag, and the output of the pull | | | |
+| [`0.1.0-ci-ubuntu-docker-scenarios.log`](0.1.0-ci-ubuntu-docker-scenarios.log) | `test/scenarios.sh` | 2026-12-10T19:37:39Z | CI, GitHub-hosted runner `ubuntu-24.04` (x86_64, Ubuntu 24.04.5 LTS), Docker engine 28.0.4 | 87 ok, 0 failed, the systemd half of t11 skipped; 806 s |
+| [`0.1.0-ci-ubuntu-docker-hostdir.log`](0.1.0-ci-ubuntu-docker-hostdir.log) | `test/hostdir.sh` | 2026-12-10T19:51:07Z | the same | 9 ok, 0 failed |
+| [`0.1.0-ci-ubuntu-podman-scenarios.log`](0.1.0-ci-ubuntu-podman-scenarios.log) | `test/scenarios.sh` | 2026-12-10T19:37:38Z | CI, a runner of the same image, rootless Podman 4.9.3 | 92 ok, 0 failed; 800 s |
+| [`0.1.0-ci-ubuntu-podman-hostdir.log`](0.1.0-ci-ubuntu-podman-hostdir.log) | `test/hostdir.sh` | 2026-12-10T19:51:04Z | the same | 9 ok, 0 failed |
+| [`0.1.0-ci-ubuntu-notes.txt`](0.1.0-ci-ubuntu-notes.txt) | from the same GitHub Actions run: the runner image and its version for each of the three jobs, the output of the lint job (`make lint STRICT=1`, which runs ShellCheck), and the versions the two scenario jobs print first | | | |
 
 The last line of each log (`# exit N, wall time N s`) was added by the command
-that started the run; everything else is the script's own output.
+that started the run; everything else is the script's own output. The CI logs
+have no such line.
 
 Valkey in all of them: server 9.2.2, image `docker.io/valkey/valkey:9.2`.
 
@@ -65,6 +74,8 @@ Valkey in all of them: server 9.2.2, image `docker.io/valkey/valkey:9.2`.
 |---|---|---|
 | x86_64, Podman | `sha256:80a99d0da7e6849533d851751302285eac5204ba06c24db3a3763e01eb4336aa` | `docker.io/valkey/valkey@sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91 docker.io/valkey/valkey@sha256:818fea220fdbaccee35349beeaa36d8def5b6183a43cac431c34b9386e14caeb` |
 | arm64, Docker | `sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91` | `valkey/valkey@sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91` |
+| CI runner, Docker | `sha256:80a99d0da7e6849533d851751302285eac5204ba06c24db3a3763e01eb4336aa` | `valkey/valkey@sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91` |
+| CI runner, Podman | `sha256:80a99d0da7e6849533d851751302285eac5204ba06c24db3a3763e01eb4336aa` | `docker.io/valkey/valkey@sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91 docker.io/valkey/valkey@sha256:818fea220fdbaccee35349beeaa36d8def5b6183a43cac431c34b9386e14caeb` |
 
 `sha256:1789cb99…` is the digest of the image index that the tag resolved to
 on both hosts. `sha256:818fea22…` is the linux/amd64 manifest in that index

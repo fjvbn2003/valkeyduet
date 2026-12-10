@@ -62,8 +62,10 @@ valkeyduet 은 파이썬 파일 하나(표준 라이브러리만 사용)이고, 
 상태: 실험 단계(0.1.0, [변경 이력](CHANGELOG.md))입니다. Valkey 9.2.2 를 호스트
 두 곳에서 실측했고, 두 곳 모두 두 노드가 한 대 안의 컨테이너입니다. Rocky Linux
 9.8(x86_64)의 rootless Podman 5.8.2 와, macOS(arm64, Docker Desktop)의 Docker
-29.7.2 입니다. 정확한 버전과 이미지 digest, 로그는 [실측 환경](#실측-환경)에
-있습니다. 실제 서버 두 대 사이에서는 재지 못했습니다([잰 것과 재지 못한
+29.7.2 입니다. 시나리오는 이 저장소의 CI 에서도 돕니다. GitHub 이 제공하는 Ubuntu
+러너에서 Docker 와 rootless Podman 으로 한 번씩입니다. 정확한 버전과 이미지
+digest, 로그는 [실측 환경](#실측-환경)에 있습니다.
+실제 서버 두 대 사이에서는 재지 못했습니다([잰 것과 재지 못한
 것](docs/scenarios.md), [서버 두 대 시험에 필요한 것](docs/two-host-test.md)).
 라이선스는 [MIT No Attribution](LICENSE) 입니다.
 
@@ -417,12 +419,22 @@ valkeyduet 0.1.0 입니다. 한 줄이 한 번의 실행입니다. 로그의 머
 | 2026-12-10T18:53:07Z | 같음 | 같음 | 같음 | `test/hostdir.sh` | 9 ok, 0 failed | [hostdir](test/results/0.1.0-arm64-docker-hostdir.log) |
 | 2026-12-10T18:53:30Z | 같음 | 같음 | 같음 | `test/walkthrough.sh` | 끝까지 실행 | [walkthrough](test/results/0.1.0-arm64-docker-walkthrough.log) |
 | 2026-12-10T18:54:15Z | 같음 | 같음 | 같음 | `test/offline.sh` | 7 ok, 0 failed | [offline](test/results/0.1.0-arm64-docker-offline.log) |
+| 2026-12-10T19:37:39Z | CI, GitHub 제공 러너 `ubuntu-24.04`: Linux 7.0.0-1020-azure x86_64, Ubuntu 24.04.5 LTS, 2 CPUs | Docker, 엔진 28.0.4 | 서버 9.2.2, 같은 태그, id `sha256:80a99d0da7e6…`, linux/amd64 | `test/scenarios.sh`, t01~t12(t11 의 systemd 부분은 건너뜀) | 87건 통과, 실패 0건, 806초 | [scenarios](test/results/0.1.0-ci-ubuntu-docker-scenarios.log) |
+| 2026-12-10T19:51:07Z | 같음 | 같음 | 같음 | `test/hostdir.sh` | 9 ok, 0 failed | [hostdir](test/results/0.1.0-ci-ubuntu-docker-hostdir.log) |
+| 2026-12-10T19:37:38Z | CI, 같은 이미지의 러너: Linux 7.0.0-1020-azure x86_64, Ubuntu 24.04.5 LTS, 2 CPUs | Podman 4.9.3, rootless | 서버 9.2.2, 같은 태그, id `sha256:80a99d0da7e6…`, linux/amd64 | `test/scenarios.sh`, t01~t12 | 92건 통과, 실패 0건, 800초 | [scenarios](test/results/0.1.0-ci-ubuntu-podman-scenarios.log) |
+| 2026-12-10T19:51:04Z | 같음 | 같음 | 같음 | `test/hostdir.sh` | 9 ok, 0 failed | [hostdir](test/results/0.1.0-ci-ubuntu-podman-hostdir.log) |
 
 두 호스트에서 그 태그를 받았을 때 같은 인덱스 digest
 `sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91` 가
 나왔습니다(2026-12-10 에 태그 `9.2.2` 와 `9.2` 가 이 digest 를
 가리켰습니다). 전체 id 와 digest 는 로그 머리줄에 있고, 앞선 실행까지 포함한 모든
 로그의 목록은 [test/results/README.md](test/results/README.md) 에 있습니다.
+
+CI 네 줄은 `.github/workflows/ci.yml` 워크플로의 실행 한 번이고, 러너 이미지는
+`ubuntu-24.04` 버전 20261129.29.1 입니다. 그 로그의 머리줄에도 같은 인덱스 digest 가
+찍혔습니다. 같은 실행의 lint 작업이 시험 스크립트를 ShellCheck `warning` 등급으로
+검사했고 경고가 없었습니다([기록](test/results/0.1.0-ci-ubuntu-notes.txt)). 그
+작업은 ShellCheck 의 버전을 찍지 않습니다.
 
 자기 노드가 무엇을 돌리고 있는지는 다음으로 봅니다.
 
@@ -470,10 +482,10 @@ server     Valkey 9.2.2
   미실측입니다. Docker 가 만든 파일을 Podman 에 올리는 경우와 그 반대도
   미실측입니다.
 - **미실측:** 실제 네트워크로 이어진 실제 서버 두 대, 호스트의 재부팅이나 전원
-  차단, 리눅스의 Docker, macOS 의 Podman, arm64 의 Quadlet, 9.2.2 가 아닌
+  차단, macOS 의 Podman, arm64 의 Quadlet, CI 밖에서 리눅스의 Docker(CI 에서는
+  검사가 통과했고 시간은 가져오지 않았습니다), 9.2.2 가 아닌
   Valkey 버전과 Redis, 작은 키 200001개(Valkey 가 알려 주는 메모리로 35.44M)보다 큰 데이터, 1mb 경우 말고 다른
-  backlog 초과, TLS, 노드 사이 시계 차이, 이 저장소의 CI 워크플로(한 번도 돌지
-  않았습니다), 시험 스크립트에 대한 `shellcheck`.
+  backlog 초과, TLS, 노드 사이 시계 차이.
 
 ## 개발
 
@@ -486,7 +498,9 @@ make clean                  # 중간에 멈춘 실행이 남긴 것을 지웁니
 
 나머지 검사는 직접 실행합니다. `test/hostdir.sh`, `test/walkthrough.sh`, 그리고
 이 장비에서 Valkey 이미지를 지웠다가 파일에서 다시 올리는 `test/offline.sh`
-입니다. 규칙은 [CONTRIBUTING.md](CONTRIBUTING.md) 에 있습니다.
+입니다. CI 는 pull request 마다 `make lint STRICT=1`(ShellCheck 포함),
+`test/scenarios.sh`, `test/hostdir.sh` 를 돌리고, 두 스크립트는 Docker 와 Podman
+으로 한 번씩 돕니다. 규칙은 [CONTRIBUTING.md](CONTRIBUTING.md) 에 있습니다.
 
 ## 관련 프로젝트
 
