@@ -1,0 +1,57 @@
+valkeyduet scenarios: Docker version 29.7.2, build a7dcaa6, Darwin arm64, image docker.io/valkey/valkey:9.2, 2026-12-10T17:55:46Z
+server: Valkey 9.2.2, Linux 7.0.12-linuxkit aarch64, container engine 29.7.2
+== t07 persistence traps: what the replica holds after the primary restarts
+  -- --persistence none
+  ok    valkeyduet creates the container without automatic restart
+  ok    primary restarted by hand: it came back empty and the replica was emptied too, 1540 ms after the restart command returned (1000 keys gone from both)
+  a snapshot (BGSAVE) made by hand while it held 500 keys, then 7 other keys, then restart: A has 500 keys, B has 500 (now:1 exists on A: 0)
+  ok    a node without persistence still loads a dump.rdb it finds at start: 500 old keys came back, on both nodes
+  -- the default (--persistence aof)
+  ok    primary killed and started again 2 s after the last write: both nodes have all 1000 keys (full resync of the replica)
+  ok    primary restarted cleanly: both nodes have all 1000 keys (full resync of the replica)
+  -- --persistence rdb (snapshots only)
+  1000 keys, snapshot, 500 more keys: A has 1500, B has 1500
+  ok    primary killed and started again: it came back with the snapshot's 1000 keys and the replica, which had all 1500, was set back to 1000 as well (full resync)
+  ok    primary restarted cleanly (it saves on shutdown): both nodes have all 1500 keys (partial resync)
+  -- the primary's data directory is wiped (disk replaced, wrong volume mounted)
+  ok    the node refuses to start on a data directory without its role file (container state: restarting); the replica keeps its 1000 keys
+  | valkeyduet: /data/valkeyduet.conf is missing: this data directory is new or was wiped.
+  | valkeyduet: not starting. An empty primary makes its replica empty too.
+  | valkeyduet: run 'valkeyduet up' again to choose this node's role.
+  ok    way out: promote the replica, then `up --role replica` on the wiped node; it copied the 1000 keys back
+== t08 the replica is stopped while the primary keeps writing
+  ok    --persistence aof: the primary served writes alone (20000 keys)
+  ok    status says DEGRADED
+  ok    replica has all 30001 keys 1809 ms after its container was started (full resync); stopping it had taken 314 ms
+  ok    verify says IDENTICAL
+  ok    --persistence rdb: the primary served writes alone (20000 keys)
+  ok    status says DEGRADED
+  ok    replica has all 30001 keys 40 ms after its container was started (partial resync); stopping it had taken 314 ms
+  ok    verify says IDENTICAL
+== t09 verify finds differences made on purpose
+  ok    strings, a hash, a list, a set, a sorted set, a stream, a key with an expiry, a key with bytes 00 and ff in its name, a key in database 1: IDENTICAL: 13 keys
+  |   differs       h1
+  |   differs       s1
+  |   differs       s4   (string here, list on the peer)
+  |   differs       st1
+  |   differs       ttl1
+  |   differs       db1:other-db
+  |   only here     s2
+  |   only on peer  extra
+  | DIFFERENT: 13 keys here, 13 on the peer; 6 differ, 1 only here, 1 only on the peer
+  ok    verify on A finds all 8: changed string, hash field, set member, expiry, type, the key in database 1, the deleted key, the extra key
+  ok    verify on B with --ignore-ttl: the expiry difference is left out, here and peer are swapped
+  ok    verify --json says identical: false
+  ok    after the replica was rebuilt from an empty data directory, verify says IDENTICAL
+== t10 passwords stay out of sight
+  ok    no password in 53 samples of the host's process list and of both containers' while status, verify and switch ran
+  ok    none in the container definitions (inspect)
+  ok    none in the container logs or in `up --dry-run`
+  ok    config directory is 0700 and every file in it 0600
+  ok    without a password Valkey answers: NOAUTH Authentication required.
+  FAIL  peer account: 5 of 6 refused
+  ok    the peer account may read
+== t11 Quadlet unit
+  ok    quadlet --dry-run prints a unit with the same command and volumes as `up`
+  skipped: running the unit needs Podman and a systemd user session (this host: docker, Darwin)
+== result: 29 ok, 1 failed

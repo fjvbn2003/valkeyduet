@@ -1,0 +1,64 @@
+# NOT MEASURED: this workflow has never run. It was written without a GitHub
+# repository to run it in. What was measured is in docs/scenarios.md and
+# test/results/.
+#
+# actions/checkout is pinned to a commit. That commit was the target of the
+# tags v7 and v7.0.1 on 2026-12-10 (checked with `git ls-remote --tags`).
+# No other action is used.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# The workflow only reads the repository. No secrets are used.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # STRICT=1: a runner without shellcheck fails instead of skipping it.
+      - name: Syntax and ShellCheck
+        run: make lint STRICT=1
+
+  scenarios:
+    name: scenarios (${{ matrix.runtime }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        runtime: [docker, podman]
+    env:
+      VALKEYDUET_RUNTIME: ${{ matrix.runtime }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Versions
+        run: |
+          python3 --version
+          "$VALKEYDUET_RUNTIME" --version
+          bin/valkeyduet --version
+      # Two Valkey nodes as containers on the runner. The first `up` pulls the
+      # image. The systemd half of t11 (Quadlet) skips itself with Docker and
+      # where there is no systemd user session.
+      - name: Failure scenarios
+        run: test/scenarios.sh
+      - name: Data in a host directory
+        run: test/hostdir.sh

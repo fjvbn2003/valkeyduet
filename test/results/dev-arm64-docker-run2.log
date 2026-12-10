@@ -1,0 +1,225 @@
+valkeyduet scenarios: Docker version 29.7.2, build a7dcaa6, Darwin arm64, image docker.io/valkey/valkey:9.2, 2026-12-10T18:11:38Z
+server: Valkey 9.2.2, Linux 7.0.12-linuxkit aarch64, container engine 29.7.2
+host: 10 CPUs, 8319504384 bytes of memory for containers, image id valkey/valkey@sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91
+== t01 start, join, and how long one write takes to reach the replica
+  | node up as primary in 577 ms (new data directory, 0 keys)
+  | node up as replica of 10.94.0.11:6379 in 1628 ms (0 keys)
+  the two `valkeyduet up` commands took 1837 ms (primary) and 1841 ms (replica), python and container start included
+  ok    status says HEALTHY on the primary
+  ok    status says HEALTHY on the replica
+  | this node                          primary, Valkey 9.2.2, 0 keys
+  | peer                               replica of 10.94.0.11:6379, Valkey 9.2.2, 0 keys
+  | replication link                   up, last data from the primary 0 s ago
+  | replica is behind by               0 bytes (primary at offset 289)
+  | a write here reaches the peer      1.8 ms
+  | writes without a replica           accepted
+  | HEALTHY
+  ok    the replica refuses writes: READONLY You can't write against a read only replica.
+  50 single writes on A: readable on B after 1.17 ms (median; 0.77 to 3.87); SET then WAIT 1 returned after 1.24 ms (median; 0.88 to 2.71); one round trip through valkey-cli alone costs 0.62 ms
+  status on the primary, "a write here reaches the peer", 5 runs (ms): 2.2 2.1 2.1 2.5 2.3
+  status on the replica, "this node has the primary's writes", 5 runs (ms): 1.2 1.2 1.2 1.2 1.2
+  ok    200000 keys written by one script on A in 437 ms; all on B 43 ms after the script returned
+  ok    one 8 MiB value complete on B 47 ms after the write returned
+  ok    verify: IDENTICAL: 200001 keys, compared in 2958 ms
+  memory of the two containers with 200001 keys, as the runtime reports it: vd-a 67.17MiB / 7.748GiB;vd-b 64.01MiB / 7.748GiB;
+  ok    an empty replica joined a primary holding 200001 keys (35.51M in memory): `up` returned after 1921 ms with all keys copied
+  ok    verify says IDENTICAL
+  with Valkey's own default (repl-diskless-sync-delay 5) instead of valkeyduet's 0: replica `up` took 6853 ms on an empty pair
+== t02 planned switch while a client is writing
+  four switches with no client writing, time from the command until the other node was primary (ms): 3 3 3 2
+  | switched in 299 ms: the peer is now the primary (it was 0 bytes behind when the switch began)
+  | the old primary follows it again after 312 ms (partial resync)
+  ok    switch run on the primary: B is the primary now, A follows it
+  client: 10087 writes acknowledged (1286.0/s); between two acknowledgements 0.594 ms normally, 401.9 ms at the longest; errors seen: 1, the first: READONLY You can't write against a read only replica.
+  ok    all 10087 acknowledged writes are on the new primary
+  ok    verify says IDENTICAL
+  ok    both containers restarted: the exchanged roles were remembered
+  | switched in 857 ms: this node is now the primary (it was 2772 bytes behind when the switch began)
+  | the old primary follows it again after 858 ms (partial resync)
+  ok    switch run on the replica: A is the primary again
+  client: 10444 writes acknowledged (1312.0/s); between two acknowledgements 0.605 ms normally, 896.0 ms at the longest; errors seen: 1, the first: READONLY You can't write against a read only replica.
+  ok    all 10444 acknowledged writes are on the new primary
+  ok    verify says IDENTICAL
+  six more switches under one load, time from the command until the other node was primary (ms): 587 213 830 209 851 265
+  client: 38524 writes acknowledged (1286.0/s); between two acknowledgements 0.61 ms normally, 852.1 ms at the longest; errors seen: 6, the first: READONLY You can't write against a read only replica.
+  ok    all 38524 acknowledged writes are on the new primary
+  ok    verify says IDENTICAL
+  | valkeyduet: a switch needs both nodes: the peer is unreachable (Could not connect to Valkey at 10.94.0.12:6379: Connection timed out).
+  |   If the primary is gone for good, `valkeyduet promote` on the replica is the other way, and it can lose writes.
+  ok    with the replica down, switch refuses and changes nothing
+== t03 the primary is killed (SIGKILL) while a client writes
+  -- the process is killed, the link to the replica is fine until then
+  one write at a time, run 1: 4151 acknowledged (1449.0/s), 0 of them not on the replica
+  one write at a time, run 2: 4091 acknowledged (1426.0/s), 0 of them not on the replica
+  one write at a time, run 3: 3526 acknowledged (1238.0/s), 0 of them not on the replica
+  one write at a time: 0 acknowledged writes lost in 3 runs
+  100 writes sent at a time, run 1: 26300 acknowledged (9206.0/s), 0 of them not on the replica
+  100 writes sent at a time, run 2: 24765 acknowledged (8654.0/s), 0 of them not on the replica
+  100 writes sent at a time, run 3: 27100 acknowledged (9494.0/s), 0 of them not on the replica
+  100 writes at a time: 0 acknowledged writes lost in 3 runs
+  100 kB values, 50 sent at a time, run 1: 2450 acknowledged (863.0/s), 0 of them not on the replica
+  100 kB values, 50 sent at a time, run 2: 2200 acknowledged (777.0/s), 0 of them not on the replica
+  100 kB values: 0 acknowledged writes lost in 2 runs
+  WAIT 1 100 after every write, run 1: 1746 acknowledged (616.0/s), 0 of them not on the replica
+  WAIT 1 100 after every write, run 2: 1624 acknowledged (572.0/s), 0 of them not on the replica
+  WAIT 1 100 after every write, run 3: 1851 acknowledged (649.0/s), 0 of them not on the replica
+  ok    with WAIT 1 after every write, no write the client counted as acknowledged was lost in 3 runs
+  -- the primary first loses the link to its replica, keeps serving its client, and is killed later (the client pauses 5 ms between writes)
+  link cut 2 s before the kill: 607 acknowledged (122.0/s), 282 of them not on the replica
+  ok    every write acknowledged after the link broke is missing on the replica (282 writes); none was refused
+  link cut 2 s before the kill, WAIT 1 100 after every write: 334 acknowledged (117.0/s), 0 of them not on the replica
+  ok    with WAIT 1 the client was never told a write was safe when it was not: 0 lost, 10 writes reported as unconfirmed
+  --require-replica, link cut 15 s before the kill: 1776 acknowledged (134.0/s), 1402 of them not on the replica
+  --require-replica: the primary went on accepting for about 10.5 s after the link broke (1402 writes, all missing on the replica), then refused 630 writes: NOREPLICAS Not enough good replicas to write.
+  ok    --require-replica limits the loss to the writes of the first seconds (max-lag 10); it does not prevent it
+  -- promote
+  | this node                          replica of 10.94.0.11:6379, Valkey 9.2.2, 1000 keys
+  | peer                               UNREACHABLE (Could not connect to Valkey at 10.94.0.11:6379: Connection timed out)   <--
+  | replication link                   DOWN for 1 s   <--
+  | DEGRADED
+  ok    status on the replica says DEGRADED
+  ok    promote without --accept-data-loss explains the risk and changes nothing
+  | this node: replica of 10.94.0.11:6379, Valkey 9.2.2, 1000 keys
+  | the primary: unreachable (Could not connect to Valkey at 10.94.0.11:6379: Connection timed out)
+  | the link to the primary has been down for 8 s; this node stopped at replication offset 35971
+  | Replication is asynchronous. Writes the primary accepted after that offset are not on this node,
+  | and this node cannot know how many there are. They are lost to the pair when this node takes over.
+  | PROMOTED: this node is now the primary
+  | When the old primary returns it still believes it is the primary. Before applications reach it,
+  | run `valkeyduet rejoin` there.
+  ok    promote --accept-data-loss: the replica is a primary and accepts writes (3570 ms for the command, most of it the wait for the dead peer to answer)
+== t04 the old primary comes back after a promote: two primaries, then rejoin
+  ok    the old primary restarted as a primary: the pair has two primaries
+  | this node                          primary, Valkey 9.2.2, 14987 keys
+  | peer                               primary, Valkey 9.2.2, 15017 keys
+  | roles                              BOTH NODES ARE PRIMARY. Nothing is replicated. Choose the node whose data you give up and run `valkeyduet rejoin` there   <--
+  | writes without a replica           accepted
+  | DEGRADED
+  ok    status names the problem
+  ok    the returned old primary accepts writes (50 written) and none of them reach the other node
+  | this node: primary, Valkey 9.2.2, 15037 keys
+  | the peer:  primary, Valkey 9.2.2, 15017 keys
+  | The two histories cannot be lined up by position (this node loaded its data from disk after a restart).
+  | Compared key by key: 50 keys exist only on this node, 0 keys differ, 30 keys exist only on the peer.
+  |   only here     only-a:1
+  |   only here     only-a:10
+  |   only here     only-a:11
+  |   only here     only-a:12
+  |   only here     only-a:13
+  |   only here     only-a:14
+  |   only here     only-a:15
+  |   only here     only-a:16
+  |   only here     only-a:17
+  |   only here     only-a:18
+  |   ... (40 more; raise --limit to see them)
+  | Becoming a replica replaces everything on this node with the peer's data.
+  | Nothing changed. Run again with --yes to keep a snapshot of this node and rejoin.
+  ok    rejoin without --yes shows what would be lost and changes nothing
+  50 keys exist only on the old primary: 50 written after its return and 0 accepted before the kill that never reached the replica (the client had counted 0 acknowledged writes as missing)
+  | snapshot of this node kept at /data/valkeyduet-backup/before-rejoin-20261210T181640Z.rdb (170113 bytes) in its data directory
+  | REJOINED: this node follows 10.94.0.12:6379 (full resync, 15017 keys, link up after 558 ms)
+  ok    rejoin --yes: the old primary follows the new one after a full resync (1614 ms for the command)
+  ok    verify says IDENTICAL
+  ok    the old primary holds the new primary's 15017 keys; its own 50 keys are gone from the pair
+  ok    the snapshot rejoin kept (before-rejoin-20261210T181640Z.rdb) loads in a scratch server: 15037 keys, the discarded ones included
+  -- the same after a partition instead of a crash (the old primary never stopped)
+  ok    no write on the old primary during the partition: this node follows 10.94.0.12:6379 (full resync, 1000 keys, link up after 694 ms)
+  ok    20 writes on the old primary during the partition: this node follows 10.94.0.12:6379 (full resync, 1000 keys, link up after 1131 ms)
+  ok    those 20 writes are gone from the pair (they are in the snapshot)
+== t05 the link between the nodes is cut for 15 s and for 75 s
+  -- valkeyduet's settings: repl-timeout 10, backlog 64mb
+  | this node                          primary, Valkey 9.2.2, 1000 keys
+  | peer                               UNREACHABLE (Could not connect to Valkey at 10.94.0.12:6379: Connection timed out)   <--
+  | replication link                   no replica connected   <--
+  | writes without a replica           accepted
+  | DEGRADED
+  cut for 15 s, 100 values of 100 bytes written meanwhile. At the end of the cut the replica calls its link down, the primary counts 0 replica(s). Replica complete 43 ms after the link returned (partial resync)
+  ok    15 s cut: partial resync
+  cut for 75 s, 100 values of 100 bytes written meanwhile. At the end of the cut the replica calls its link down, the primary counts 0 replica(s). Replica complete 1635 ms after the link returned (partial resync)
+  ok    75 s cut: partial resync
+  ok    verify says IDENTICAL
+  -- Valkey's own repl-timeout (60 s)
+  cut for 15 s, 100 values of 100 bytes written meanwhile. At the end of the cut the replica calls its link up, the primary counts 1 replica(s). Replica complete 504 ms after the link returned (no resync)
+  cut for 75 s, 100 values of 100 bytes written meanwhile. At the end of the cut the replica calls its link down, the primary counts 0 replica(s). Replica complete 4637 ms after the link returned (partial resync)
+  ok    verify says IDENTICAL
+  -- a backlog of 1mb, and 3 MB written during the cut
+  cut for 15 s, 300 values of 10000 bytes written meanwhile. At the end of the cut the replica calls its link down, the primary counts 0 replica(s). Replica complete 1015 ms after the link returned (full resync)
+  ok    more written during the cut than the backlog holds: full resync
+  ok    verify says IDENTICAL
+== t06 --require-replica: the primary refuses writes when no replica is following
+  ok    with the replica attached the primary accepts writes
+  | writes without a replica           refused (replicas in good standing: 1)
+  ok    replica stopped with docker/podman stop (the command took 221 ms): first write refused 43 ms after the command began. Error: NOREPLICAS Not enough good replicas to write.
+  | writes without a replica           refused (replicas in good standing: 0)   <--
+  writes accepted again 854 ms after the replica's container was started
+  ok    replica killed with SIGKILL (the command took 198 ms): first write refused 31 ms after the command began. Error: NOREPLICAS Not enough good replicas to write.
+  writes accepted again 43 ms after the replica's container was started
+  ok    link cut, replica alive but out of reach (the command took 162 ms): first write refused 10328 ms after the command began. Error: NOREPLICAS Not enough good replicas to write.
+  writes accepted again 603 ms after the link returned
+  | PROMOTED: this node is now the primary
+  | It was started with --require-replica, so it refuses writes until the other node follows it.
+  | To accept writes alone, run `valkeyduet promote --accept-data-loss --solo`.
+  | When the old primary returns it still believes it is the primary. Before applications reach it,
+  | run `valkeyduet rejoin` there.
+  ok    a promoted node that requires a replica refuses writes while it is alone
+  | this node is already a primary; it now accepts writes without a replica until it restarts (--solo)
+  ok    promote --solo lifts the requirement until the next restart
+  -- the default, for comparison
+  ok    without --require-replica: 2943 writes accepted in 22 s, the last 20 s with the link cut; none refused
+  keys on A 2943, on B 247 while cut: what A accepted alone exists on A only until the link returns
+  ok    verify says IDENTICAL after the link returned
+== t07 persistence traps: what the replica holds after the primary restarts
+  -- --persistence none
+  ok    valkeyduet creates the container without automatic restart
+  ok    primary restarted by hand: it came back empty and the replica was emptied too, 1579 ms after the restart command returned (1000 keys gone from both)
+  a snapshot (BGSAVE) made by hand while it held 500 keys, then 7 other keys, then restart: A has 500 keys, B has 500 (now:1 exists on A: 0)
+  ok    a node without persistence still loads a dump.rdb it finds at start: 500 old keys came back, on both nodes
+  -- the default (--persistence aof)
+  ok    primary killed and started again 2 s after the last write: both nodes have all 1000 keys (full resync of the replica)
+  ok    primary restarted cleanly: both nodes have all 1000 keys (full resync of the replica)
+  -- --persistence rdb (snapshots only)
+  1000 keys, snapshot, 500 more keys: A has 1500, B has 1500
+  ok    primary killed and started again: it came back with the snapshot's 1000 keys and the replica, which had all 1500, was set back to 1000 as well (full resync)
+  ok    primary restarted cleanly (it saves on shutdown): both nodes have all 1500 keys (partial resync)
+  -- the primary's data directory is wiped (disk replaced, wrong volume mounted)
+  ok    the node refuses to start on a data directory without its role file (container state: restarting); the replica keeps its 1000 keys
+  | valkeyduet: /data/valkeyduet.conf is missing: this data directory is new or was wiped.
+  | valkeyduet: not starting. An empty primary makes its replica empty too.
+  | valkeyduet: run 'valkeyduet up' again to choose this node's role.
+  ok    way out: promote the replica, then `up --role replica` on the wiped node; it copied the 1000 keys back
+== t08 the replica is stopped while the primary keeps writing
+  ok    --persistence aof: the primary served writes alone (20000 keys)
+  ok    status says DEGRADED
+  ok    replica has all 30001 keys 1819 ms after its container was started (full resync); stopping it had taken 258 ms
+  ok    verify says IDENTICAL
+  ok    --persistence rdb: the primary served writes alone (20000 keys)
+  ok    status says DEGRADED
+  ok    replica has all 30001 keys 46 ms after its container was started (partial resync); stopping it had taken 278 ms
+  ok    verify says IDENTICAL
+== t09 verify finds differences made on purpose
+  ok    strings, a hash, a list, a set, a sorted set, a stream, a key with an expiry, a key with bytes 00 and ff in its name, a key in database 1: IDENTICAL: 13 keys
+  |   differs       h1
+  |   differs       s1
+  |   differs       s4   (string here, list on the peer)
+  |   differs       st1
+  |   differs       ttl1
+  |   differs       db1:other-db
+  |   only here     s2
+  |   only on peer  extra
+  | DIFFERENT: 13 keys here, 13 on the peer; 6 differ, 1 only here, 1 only on the peer
+  ok    verify on A finds all 8: changed string, hash field, set member, expiry, type, the key in database 1, the deleted key, the extra key
+  ok    verify on B with --ignore-ttl: the expiry difference is left out, here and peer are swapped
+  ok    verify --json says identical: false
+  ok    after the replica was rebuilt from an empty data directory, verify says IDENTICAL
+== t10 passwords stay out of sight
+  ok    no password in 64 samples of the host's process list and of both containers' while status, verify and switch ran
+  ok    none in the container definitions (inspect)
+  ok    none in the container logs or in `up --dry-run`
+  ok    config directory is 0700 and every file in it 0600
+  ok    without a password Valkey answers: NOAUTH Authentication required.
+  ok    the peer account is refused SET, CONFIG GET, CONFIG SET, FLUSHALL, REPLICAOF, ACL LIST, SHUTDOWN and a script that writes
+  ok    the peer account may read
+== t11 Quadlet unit
+  ok    quadlet --dry-run prints a unit with the same command and volumes as `up`
+  skipped: running the unit needs Podman and a systemd user session (this host: docker, Darwin)
+== result: 80 ok, 0 failed (739 s)

@@ -1,0 +1,54 @@
+# notes for the arm64 host (macOS, Docker Desktop)
+
+## the runs of 2026-12-10, as the command that started them summed them up
+scenarios-run1: exit 0, 765 s, == result: 87 ok, 0 failed (764 s)
+hostdir: exit 0, 24 s, == result: 9 ok, 0 failed
+walkthrough: exit 0, 44 s, 
+offline: exit 0, 17 s, == result: 7 ok, 0 failed
+
+## where the image came from: registry listing for the tag (Docker Hub API), 2026-12-10
+tag 9.2.2 last_updated 2026-12-09T06:29:39.931471Z index digest sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91
+  linux amd64  50337449 bytes sha256:818fea220fdbaccee35349beeaa36d8def5b6183a43cac431c34b9386e14caeb
+  linux ppc64le  55791791 bytes sha256:a6d4c2bd52ddd66be20a58f06d6c7d4bfc302577e7cc8be268692dd8218b8adb
+  linux arm64  50973909 bytes sha256:4ee861433f97b007e0aa3b9aee8c8f3c1aa57b290dcd4af0da96849a7b2f6f4d
+  linux arm v7 45425546 bytes sha256:cb97cd9be67426cae9e041d45f296d8868012214cd1de2e5b2dded8426eb23b3
+
+## the pull
+2026-12-10T17:18:58Z
+anonymous pull with an empty client config (the Docker Desktop credential helper did not answer)
+9.2.2: Pulling from valkey/valkey
+07d26cdc8ad3: Pulling fs layer
+6ff7803c258c: Pulling fs layer
+c9605407355e: Pulling fs layer
+d3552c0a1897: Pulling fs layer
+4f4fb700ef54: Pulling fs layer
+48fb00926fe4: Pulling fs layer
+44f33e1f5a0b: Pulling fs layer
+4f4fb700ef54: Already exists
+6ff7803c258c: Download complete
+07d26cdc8ad3: Download complete
+d3552c0a1897: Download complete
+44f33e1f5a0b: Download complete
+48fb00926fe4: Download complete
+44f33e1f5a0b: Pull complete
+48fb00926fe4: Pull complete
+07d26cdc8ad3: Pull complete
+c9605407355e: Download complete
+4f4fb700ef54: Pull complete
+6ff7803c258c: Pull complete
+d3552c0a1897: Pull complete
+c9605407355e: Pull complete
+Digest: sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91
+Status: Downloaded newer image for valkey/valkey:9.2.2
+docker.io/valkey/valkey:9.2.2
+exit=0
+2026-12-10T17:19:04Z
+Digest: sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91
+Status: Downloaded newer image for valkey/valkey:9.2
+docker.io/valkey/valkey:9.2
+--- local image
+RepoDigests=[valkey/valkey@sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91] arch=arm64 os=linux created=2026-12-09T06:29:16.540938624Z id=sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91
+valkey/valkey:9.2 disk=211MB
+valkey/valkey:9.2.2 disk=211MB
+Valkey server v=9.2.2 sha=00000000:0 malloc=jemalloc-5.3.0 bits=64 build=7e63fd2e387ca13
+valkey-cli 9.2.2

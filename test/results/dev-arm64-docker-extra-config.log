@@ -1,0 +1,6 @@
+supplement: --extra-config with an ACL user, Docker version 29.7.2, build a7dcaa6, Darwin arm64, 2026-12-10T18:25:19Z
+OK|OK|1|NOPERM No permissions to access a key||NOPERM User app has no permissions to run the 'config|get' command|| <- node a as user app: AUTH, SET app:k, GET app:k, SET other, CONFIG GET
+OK|READONLY You can't write against a read only replica.||1|NOPERM No permissions to access a key||NOPERM User app has no permissions to run the 'config|get' command|| <- node b as user app: AUTH, SET app:k, GET app:k, SET other, CONFIG GET
+ACL users on a: app default valkeyduet  ; on b: app default valkeyduet 
+a user created at run time on a (ACL SETUSER): users on a: app default runtime-only valkeyduet ; on b: app default valkeyduet 
+after a restart of a: users on a: app default valkeyduet 

@@ -1,0 +1,50 @@
+valkeyduet offline check: podman version 5.8.2, image docker.io/valkey/valkey:9.2, 2026-12-10T19:09:16Z
+# tool: valkeyduet 0.1.0, python 3.9.25, bash 5.1.8(1)-release
+# host: Linux 5.14.0-687.10.1.el9_8.0.1.x86_64 x86_64, Rocky Linux 9.8 (Blue Onyx), 2 CPUs, 3833069568 B memory
+# runtime: podman version 5.8.2, rootless true, crun, network netavark, storage overlay
+# other containers running on this runtime when the run started: 0
+# image before: id sha256:80a99d0da7e6849533d851751302285eac5204ba06c24db3a3763e01eb4336aa, names: docker.io/valkey/valkey:9.2 
+== bundle
+  | saved docker.io/valkey/valkey:9.2 to .work/valkeyduet-image.tar
+  | image id   sha256:80a99d0da7e6849533d851751302285eac5204ba06c24db3a3763e01eb4336aa
+  | platform   linux/amd64
+  | digest     docker.io/valkey/valkey@sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91
+  | digest     docker.io/valkey/valkey@sha256:818fea220fdbaccee35349beeaa36d8def5b6183a43cac431c34b9386e14caeb
+  | digest     docker.io/valkey/valkey@sha256:b47b071e96e2790da9f446a346cc61f8d8e743d24a43e55bf77186cf847e915f
+  | file       131787264 bytes, sha256 cfe068e47d861d52bb7a5fe5cf254f2ff06c77cd4b9e69f56d7a15907f12438a
+  | checksum   .work/valkeyduet-image.tar.sha256
+  | Copy both files and bin/valkeyduet to the other host, then run there: valkeyduet load valkeyduet-image.tar
+  ok    bundle wrote the file in 608 ms
+== the image is removed from this host
+  ok    neither the name nor the id is known to the runtime any more
+  | valkeyduet 0.1.0
+  | python     3.9.25
+  | runtime    podman version 5.8.2
+  | container  vd-none: not found
+  | image      docker.io/valkey/valkey:9.2: not on this host
+== load
+  | checksum   ok (sha256 cfe068e47d861d52bb7a5fe5cf254f2ff06c77cd4b9e69f56d7a15907f12438a)
+  | Loaded image: docker.io/valkey/valkey:9.2
+  | image      docker.io/valkey/valkey:9.2
+  | image id   sha256:80a99d0da7e6849533d851751302285eac5204ba06c24db3a3763e01eb4336aa
+  | platform   linux/amd64
+  | digest     docker.io/valkey/valkey@sha256:b47b071e96e2790da9f446a346cc61f8d8e743d24a43e55bf77186cf847e915f
+  ok    load brought the image back in 1199 ms; its id is the one that was saved
+== a pair started from the loaded image
+  ok    two nodes started (primary in 1891 ms, replica in 1624 ms)
+# image: docker.io/valkey/valkey:9.2, id sha256:80a99d0da7e6849533d851751302285eac5204ba06c24db3a3763e01eb4336aa, linux/amd64, digest docker.io/valkey/valkey@sha256:b47b071e96e2790da9f446a346cc61f8d8e743d24a43e55bf77186cf847e915f
+# server: A Valkey 9.2.2, B Valkey 9.2.2, build e1fde3e9bfd988f7, as the container sees its system: Linux 5.14.0-687.10.1.el9_8.0.1.x86_64 x86_64
+  ok    status says HEALTHY
+  ok    verify: IDENTICAL: 1000 keys
+  ok    switch works
+  | valkeyduet 0.1.0
+  | python     3.9.25
+  | runtime    podman version 5.8.2
+  | container  vd-a
+  | image      docker.io/valkey/valkey:9.2
+  | image id   sha256:80a99d0da7e6849533d851751302285eac5204ba06c24db3a3763e01eb4336aa
+  | platform   linux/amd64
+  | digest     docker.io/valkey/valkey@sha256:b47b071e96e2790da9f446a346cc61f8d8e743d24a43e55bf77186cf847e915f
+  | server     Valkey 9.2.2
+== result: 7 ok, 0 failed
+# exit 0, wall time 12 s

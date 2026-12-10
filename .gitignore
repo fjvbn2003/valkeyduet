@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.pyc
+
+# the test rig's work directory: the shared secret, per-node config, scratch files
+.work/
+
+# secrets an operator may create next to the tool while following the README
+*.secret
+
+# image files made by `valkeyduet bundle`
+valkeyduet-image.tar
+valkeyduet-image.tar.sha256
+*.tar.part
+
+# editors and operating systems
+.DS_Store
+*.swp
+.idea/
+.vscode/

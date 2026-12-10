@@ -1,0 +1,31 @@
+# notes for the x86_64 host (Rocky Linux 9.8 virtual machine, rootless Podman)
+# These lines were printed by the commands that started the runs of 2026-12-10, in this order.
+# "overlap samples" counts, every 5 s, whether another test job was active on the same machine: 0 means the run had the machine's container runtime to itself.
+# An earlier start at 2026-12-10T18:30:24Z was stopped after about two minutes because other work had started on the same machine. Nothing of it is kept.
+
+# 2026-12-10T18:38:04Z notes before the runs
+containers of any kind on the host before the run: 0
+image as listed by podman images: docker.io/valkey/valkey:9.2 80a99d0da7e6 132 MB
+podman package: podman-5.8.5-5.el9_9.x86_64
+SELinux: Enforcing
+lingering for the test user: yes
+disk: /dev/vda4        19G  2.7G   17G  14% /
+memory: Mem:            3655         547        2122          17        1237        3107
+scenarios-run1: exit 0, 874 s, == result: 92 ok, 0 failed (873 s), overlap samples so far 0, disk 17G free
+# overlap samples (another tool's job active; 5 s apart): 0  
+# left: 
+
+# 2026-12-10T18:53:13Z second scenarios run
+scenarios-run2: exit 0, 871 s, == result: 92 ok, 0 failed (869 s), overlap samples so far 0, disk 17G free
+# overlap samples (another tool's job active; 5 s apart): 0  
+# left: 
+
+# 2026-12-10T19:08:09Z hostdir, walkthrough, then offline (last: podman keeps no registry digest for a loaded image)
+image before: docker.io/valkey/valkey:9.2 80a99d0da7e6 sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91 132 MB
+hostdir: exit 0, 23 s, == result: 9 ok, 0 failed, overlap samples so far 0, disk 17G free
+walkthrough: exit 0, 44 s, , overlap samples so far 0, disk 17G free
+offline: exit 0, 12 s, == result: 7 ok, 0 failed, overlap samples so far 0, disk 17G free
+image after: docker.io/valkey/valkey:9.2 80a99d0da7e6 sha256:b47b071e96e2790da9f446a346cc61f8d8e743d24a43e55bf77186cf847e915f 132 MB
+disk: /dev/vda4        19G  2.7G   17G  15% /
+# overlap samples (another tool's job active; 5 s apart): 0  
+# left: 

@@ -1,0 +1,32 @@
+valkeyduet host-directory check: Docker version 29.7.2, build a7dcaa6, image docker.io/valkey/valkey:9.2, 2026-12-10T18:53:07Z
+# tool: valkeyduet 0.1.0, python 3.9.6, bash 3.2.57(1)-release
+# host: Darwin 25.5.0 arm64, macOS 26.5.2, 10 CPUs, 68719476736 B memory
+# runtime: docker client 29.7.2, engine 29.7.2 linux/arm64, Docker Desktop, kernel 7.0.12-linuxkit, 10 CPUs, 8319504384 B memory
+# other containers running on this runtime when the run started: 10
+# image: docker.io/valkey/valkey:9.2, id sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91, linux/arm64, digest valkey/valkey@sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91
+# server: A Valkey 9.2.2, B Valkey 9.2.2, build 7e63fd2e387ca13, as the container sees its system: Linux 7.0.12-linuxkit aarch64
+== node B on a host directory
+  the data mount as `up` passes it to the runtime: -v .work/data-b:/data
+  | node up as replica of 10.94.0.11:6379 in 1666 ms (10000 keys)
+  ok    up with --data as a host directory started the replica and it copied the 10000 keys
+  ok    status HEALTHY on both nodes
+  ok    verify says IDENTICAL
+  the directory on the host holds 2 entries visible to the user who started it
+  inside the container: appendonlydir valkeyduet.conf (owner of /data: valkey, mode 755)
+== the container is removed and created again on the same directory
+  | node up as replica of 10.94.0.11:6379 in 2770 ms (10100 keys)
+  ok    up found the role and the data in the directory: B is a replica again and has its old keys and the 100 written meanwhile (full resync)
+  ok    verify says IDENTICAL
+== a role change is remembered in the directory
+  | switched in 652 ms: the peer is now the primary (it was 0 bytes behind when the switch began)
+  | the old primary follows it again after 652 ms (partial resync)
+  ok    switch: the host-directory node is the primary
+  ok    a write on the host-directory node reaches A
+  | NOTE: this data directory already had a role. The node started as a primary, not as --role replica.
+  |       --role counts on the first start only; later the role changes with switch, promote and rejoin.
+  | node up as primary in 938 ms (existing data, 10101 keys)
+  ok    container removed and created again with --role replica: the directory says primary, and it is the primary, with all 10101 keys
+  ok    verify says IDENTICAL
+== result: 9 ok, 0 failed
+# the host directory was removed
+# exit 0, wall time 24 s

@@ -1,0 +1,56 @@
+valkeyduet scenarios: Docker version 29.7.2, build a7dcaa6, Darwin arm64, image docker.io/valkey/valkey:9.2, 2026-12-10T17:42:17Z
+server: Valkey 9.2.2, Linux 7.0.12-linuxkit aarch64, 64 bit, container engine 29.7.2
+== t03 the primary is killed (SIGKILL) while a client writes
+  -- the process is killed, the link to the replica is fine until then
+  one write at a time, run 1: 4545 acknowledged (1593.0/s), 0 of them not on the replica
+  one write at a time, run 2: 4310 acknowledged (1515.0/s), 0 of them not on the replica
+  one write at a time, run 3: 4260 acknowledged (1470.0/s), 0 of them not on the replica
+  one write at a time: 0 acknowledged writes lost in 3 runs
+  100 writes sent at a time, run 1: 15746 acknowledged (5507.0/s), 0 of them not on the replica
+  100 writes sent at a time, run 2: 22075 acknowledged (7731.0/s), 0 of them not on the replica
+  100 writes sent at a time, run 3: 19687 acknowledged (6909.0/s), 0 of them not on the replica
+  100 writes at a time: 0 acknowledged writes lost in 3 runs
+  100 kB values, 50 sent at a time, run 1: 1728 acknowledged (607.0/s), 0 of them not on the replica
+  100 kB values, 50 sent at a time, run 2: 1916 acknowledged (676.0/s), 0 of them not on the replica
+  100 kB values: 0 acknowledged writes lost in 2 runs
+  WAIT 1 100 after every write, run 1: 2111 acknowledged (739.0/s), 0 of them not on the replica
+  WAIT 1 100 after every write, run 2: 1643 acknowledged (576.0/s), 0 of them not on the replica
+  WAIT 1 100 after every write, run 3: 2089 acknowledged (735.0/s), 0 of them not on the replica
+  ok    with WAIT 1 after every write, no write the client counted as acknowledged was lost in 3 runs
+  -- the primary first loses the link to its replica, keeps serving its client, and is killed later (the client pauses 5 ms between writes)
+  link cut 2 s before the kill: 689 acknowledged (140.0/s), 285 of them not on the replica
+  ok    every write acknowledged after the link broke is missing on the replica (285 writes); none was refused
+  link cut 2 s before the kill, WAIT 1 100 after every write: 340 acknowledged (121.0/s), 0 of them not on the replica
+  ok    with WAIT 1 the client was never told a write was safe when it was not: 0 lost, 10 writes reported as unconfirmed
+  --require-replica, link cut 15 s before the kill: 1621 acknowledged (134.0/s), 1236 of them not on the replica
+  --require-replica: the primary went on accepting for about 9.2 s after the link broke (1236 writes, all missing on the replica), then refused 765 writes: NOREPLICAS Not enough good replicas to write.
+  ok    --require-replica limits the loss to the writes of the first seconds (max-lag 10); it does not prevent it
+  -- promote
+  | this node                          replica of 10.94.0.11:6379, Valkey 9.2.2, 1000 keys
+  | peer                               UNREACHABLE (Could not connect to Valkey at 10.94.0.11:6379: Connection timed out)   <--
+  | replication link                   DOWN for 2 s   <--
+  | DEGRADED
+  ok    status on the replica says DEGRADED
+  ok    promote without --accept-data-loss explains the risk and changes nothing
+  | this node: replica of 10.94.0.11:6379, Valkey 9.2.2, 1000 keys
+  | the primary: unreachable (Could not connect to Valkey at 10.94.0.11:6379: Connection timed out)
+  | the link to the primary has been down for 9 s; this node stopped at replication offset 35985
+  | Replication is asynchronous. Writes the primary accepted after that offset are not on this node,
+  | and this node cannot know how many there are. They are lost to the pair when this node takes over.
+  | PROMOTED: this node is now the primary
+  | When the old primary returns it still believes it is the primary. Before applications reach it,
+  | run `valkeyduet rejoin` there.
+  ok    promote --accept-data-loss: the replica is a primary and accepts writes (3689 ms for the command, most of it the wait for the dead peer to answer)
+== t05 the link between the nodes is cut for 15 s and for 75 s
+  -- valkeyduet's settings: repl-timeout 10, backlog 64mb
+  | this node                          primary, Valkey 9.2.2, 1000 keys
+  | peer                               UNREACHABLE (Could not connect to Valkey at 10.94.0.12:6379: Connection timed out)   <--
+  | replication link                   no replica connected   <--
+  | writes without a replica           accepted
+  | DEGRADED
+  cut for 15 s, 100 values of 100 bytes written meanwhile. At the end of the cut the replica calls its link up, the primary counts 1 replica(s). Replica complete 44 ms after the link returned (no resync)
+  FAIL  15 s cut: no resync
+  cut for 75 s, 100 values of 100 bytes written meanwhile. At the end of the cut the replica calls its link up, the primary counts 1 replica(s). Replica complete 43 ms after the link returned (no resync)
+  FAIL  75 s cut: no resync
+  ok    verify says IDENTICAL
+  -- Valkey's own repl-timeout (60 s)

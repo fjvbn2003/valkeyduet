@@ -1,0 +1,97 @@
+# Test results
+
+The saved output of the runs that the documentation quotes. A number in
+`README.md`, `docs/`, `examples/` or `CHANGELOG.md` should be findable in one
+of these files. The logs are the output as it was printed; none was edited.
+The two notes files collect what the commands that started the runs printed,
+under headings that were added afterwards.
+
+## How to read a header
+
+Since 0.1.0 every run prints, before its results:
+
+```text
+valkeyduet scenarios: podman version 5.8.2, image docker.io/valkey/valkey:9.2, 2026-12-10T18:38:04Z
+# tool: valkeyduet 0.1.0, python 3.9.25, bash 5.1.8(1)-release
+# host: Linux 5.14.0-687.10.1.el9_8.0.1.x86_64 x86_64, Rocky Linux 9.8 (Blue Onyx), 2 CPUs, 3833069568 B memory
+# runtime: podman version 5.8.2, rootless true, crun, network netavark, storage overlay
+# other containers running on this runtime when the run started: 0
+two nodes started in 5381 ms
+# image: docker.io/valkey/valkey:9.2, id sha256:80a99d0da7e6849533d851751302285eac5204ba06c24db3a3763e01eb4336aa, linux/amd64, digest docker.io/valkey/valkey@sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91 docker.io/valkey/valkey@sha256:818fea220fdbaccee35349beeaa36d8def5b6183a43cac431c34b9386e14caeb
+# server: A Valkey 9.2.2, B Valkey 9.2.2, build e1fde3e9bfd988f7, as the container sees its system: Linux 5.14.0-687.10.1.el9_8.0.1.x86_64 x86_64
+```
+
+- `tool`: the valkeyduet version under test, and the Python and bash that ran it.
+- `host`: kernel and architecture (`uname -srm`), the operating system, CPUs
+  and memory of the machine the test was started on. No host name.
+- `runtime`: the container runtime. For Docker Desktop also the Linux VM the
+  engine runs in, which has its own kernel, CPU count and memory.
+- `other containers`: how many containers that do not belong to the test were
+  running on the same runtime when the run started. What they did during the
+  run was not recorded, and the times in the logs include whatever that cost.
+  The x86_64 host is a virtual machine; other load on its physical host is
+  not visible from inside it.
+- `image`: the tag, the id of the image on that host, its platform, and the
+  digests the runtime lists for it. Printed after the nodes are up.
+- `server`: `valkey_version` from `INFO` on both nodes, the build id, and the
+  system as the container sees it.
+
+(The example is the header of `0.1.0-x86_64-podman-scenarios.log`.)
+
+## 0.1.0
+
+The runs valkeyduet 0.1.0 is released with.
+
+| File | Script | Started (UTC) | Host, runtime | Result |
+|---|---|---|---|---|
+| [`0.1.0-x86_64-podman-scenarios.log`](0.1.0-x86_64-podman-scenarios.log) | `test/scenarios.sh` | 2026-12-10T18:38:04Z | x86_64 VM, Rocky Linux 9.8, rootless Podman 5.8.2 | 92 ok, 0 failed; 873 s |
+| [`0.1.0-x86_64-podman-scenarios-run2.log`](0.1.0-x86_64-podman-scenarios-run2.log) | `test/scenarios.sh`, second run | 2026-12-10T18:53:13Z | the same | 92 ok, 0 failed; 869 s |
+| [`0.1.0-x86_64-podman-hostdir.log`](0.1.0-x86_64-podman-hostdir.log) | `test/hostdir.sh` | 2026-12-10T19:08:09Z | the same | 9 ok, 0 failed |
+| [`0.1.0-x86_64-podman-walkthrough.log`](0.1.0-x86_64-podman-walkthrough.log) | `test/walkthrough.sh` | 2026-12-10T19:08:32Z | the same | completed |
+| [`0.1.0-x86_64-podman-offline.log`](0.1.0-x86_64-podman-offline.log) | `test/offline.sh` | 2026-12-10T19:09:16Z | the same | 7 ok, 0 failed |
+| [`0.1.0-x86_64-podman-notes.txt`](0.1.0-x86_64-podman-notes.txt) | what the commands that started the three jobs printed: the state of the host before, each script's exit status and wall time, the image listing before and after `offline.sh` | | | |
+| [`0.1.0-arm64-docker-scenarios.log`](0.1.0-arm64-docker-scenarios.log) | `test/scenarios.sh` | 2026-12-10T18:40:21Z | arm64, macOS 26.5.2, Docker Desktop (engine 29.7.2) | 87 ok, 0 failed, the systemd half of t11 skipped; 764 s |
+| [`0.1.0-arm64-docker-hostdir.log`](0.1.0-arm64-docker-hostdir.log) | `test/hostdir.sh` | 2026-12-10T18:53:07Z | the same | 9 ok, 0 failed |
+| [`0.1.0-arm64-docker-walkthrough.log`](0.1.0-arm64-docker-walkthrough.log) | `test/walkthrough.sh` | 2026-12-10T18:53:30Z | the same | completed |
+| [`0.1.0-arm64-docker-offline.log`](0.1.0-arm64-docker-offline.log) | `test/offline.sh` | 2026-12-10T18:54:15Z | the same | 7 ok, 0 failed |
+| [`0.1.0-arm64-docker-notes.txt`](0.1.0-arm64-docker-notes.txt) | each script's exit status and wall time, the registry's listing of the tag, and the output of the pull | | | |
+
+The last line of each log (`# exit N, wall time N s`) was added by the command
+that started the run; everything else is the script's own output.
+
+Valkey in all of them: server 9.2.2, image `docker.io/valkey/valkey:9.2`.
+
+| Host | Image id | Digests the runtime listed at the start of the scenarios run |
+|---|---|---|
+| x86_64, Podman | `sha256:80a99d0da7e6849533d851751302285eac5204ba06c24db3a3763e01eb4336aa` | `docker.io/valkey/valkey@sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91 docker.io/valkey/valkey@sha256:818fea220fdbaccee35349beeaa36d8def5b6183a43cac431c34b9386e14caeb` |
+| arm64, Docker | `sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91` | `valkey/valkey@sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91` |
+
+`sha256:1789cb99…` is the digest of the image index that the tag resolved to
+on both hosts. `sha256:818fea22…` is the linux/amd64 manifest in that index
+(the registry's listing is in `0.1.0-arm64-docker-notes.txt`). On the arm64
+host Docker Desktop shows the index digest as the image id; Podman shows a
+different id for the linux/amd64 image. The x86_64 logs made after t12 first ran
+list a third digest, `sha256:b47b071e…`: Podman listed it once the image had
+been loaded from a `bundle` file. In `0.1.0-x86_64-podman-offline.log`, where
+the image is removed first, it is the only digest after the load. The image
+id is the same before and after.
+
+## Earlier runs
+
+Made on the arm64 host while 0.1.0 was being written, before the test printed
+the header described above and before scenario t12 and the version checks
+existed. They are kept because [docs/scenarios.md](../../docs/scenarios.md)
+refers to them.
+
+| File | What it is | Started (UTC) | Result | Edits |
+|---|---|---|---|---|
+| [`dev-arm64-docker-t03-t05-t06.log`](dev-arm64-docker-t03-t05-t06.log) | t03, t05 and t06 while the rig still cut the link on one side only; the run was stopped in t06 | 2026-12-10T17:42:17Z | 2 checks failed: the cut did not cut | none |
+| [`dev-arm64-docker-t05-t06.log`](dev-arm64-docker-t05-t06.log) | t05 and t06 after the rig took both nodes off the link network | 2026-12-10T17:50:18Z | 14 ok, 0 failed | none |
+| [`dev-arm64-docker-t07-t11.log`](dev-arm64-docker-t07-t11.log) | t07 to t11 while t10 still tried `DEBUG` with the peer account | 2026-12-10T17:55:46Z | 29 ok, 1 failed | none |
+| [`dev-arm64-docker-run1.log`](dev-arm64-docker-run1.log) | `scenarios.sh`, t01 to t11, first complete pass | 2026-12-10T17:58:49Z | 80 ok, 0 failed; 740 s | none |
+| [`dev-arm64-docker-run2.log`](dev-arm64-docker-run2.log) | the same again | 2026-12-10T18:11:38Z | 80 ok, 0 failed; 739 s | none |
+| [`dev-arm64-docker-extra-config.log`](dev-arm64-docker-extra-config.log) | supplementary check by hand: `--extra-config` with an ACL user | 2026-12-10T18:25:19Z | | none |
+
+No file contains a host name, a user name or a host address. `10.94.0.x` is
+the rig's own container network. `.work/` in a path is the rig's work
+directory inside the repository.

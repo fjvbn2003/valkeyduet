@@ -1,0 +1,45 @@
+valkeyduet scenarios: Docker version 29.7.2, build a7dcaa6, Darwin arm64, image docker.io/valkey/valkey:9.2, 2026-12-10T17:50:18Z
+server: Valkey 9.2.2, Linux 7.0.12-linuxkit aarch64, container engine 29.7.2
+== t05 the link between the nodes is cut for 15 s and for 75 s
+  -- valkeyduet's settings: repl-timeout 10, backlog 64mb
+  | this node                          primary, Valkey 9.2.2, 1000 keys
+  | peer                               UNREACHABLE (Could not connect to Valkey at 10.94.0.12:6379: Connection timed out)   <--
+  | replication link                   no replica connected   <--
+  | writes without a replica           accepted
+  | DEGRADED
+  cut for 15 s, 100 values of 100 bytes written meanwhile. At the end of the cut the replica calls its link down, the primary counts 0 replica(s). Replica complete 1623 ms after the link returned (partial resync)
+  ok    15 s cut: partial resync
+  cut for 75 s, 100 values of 100 bytes written meanwhile. At the end of the cut the replica calls its link down, the primary counts 0 replica(s). Replica complete 1754 ms after the link returned (partial resync)
+  ok    75 s cut: partial resync
+  ok    verify says IDENTICAL
+  -- Valkey's own repl-timeout (60 s)
+  cut for 15 s, 100 values of 100 bytes written meanwhile. At the end of the cut the replica calls its link up, the primary counts 1 replica(s). Replica complete 200 ms after the link returned (no resync)
+  cut for 75 s, 100 values of 100 bytes written meanwhile. At the end of the cut the replica calls its link down, the primary counts 0 replica(s). Replica complete 4047 ms after the link returned (partial resync)
+  ok    verify says IDENTICAL
+  -- a backlog of 1mb, and 3 MB written during the cut
+  cut for 15 s, 300 values of 10000 bytes written meanwhile. At the end of the cut the replica calls its link down, the primary counts 0 replica(s). Replica complete 1159 ms after the link returned (full resync)
+  ok    more written during the cut than the backlog holds: full resync
+  ok    verify says IDENTICAL
+== t06 --require-replica: the primary refuses writes when no replica is following
+  ok    with the replica attached the primary accepts writes
+  | writes without a replica           refused (replicas in good standing: 1)
+  ok    replica stopped with docker/podman stop (the command took 267 ms): first write refused 83 ms after the command began. Error: NOREPLICAS Not enough good replicas to write.
+  | writes without a replica           refused (replicas in good standing: 0)   <--
+  writes accepted again 871 ms after the replica's container was started
+  ok    replica killed with SIGKILL (the command took 221 ms): first write refused 27 ms after the command began. Error: NOREPLICAS Not enough good replicas to write.
+  writes accepted again 797 ms after the replica's container was started
+  ok    link cut, replica alive but out of reach (the command took 155 ms): first write refused 10534 ms after the command began. Error: NOREPLICAS Not enough good replicas to write.
+  writes accepted again 461 ms after the link returned
+  | PROMOTED: this node is now the primary
+  | It was started with --require-replica, so it refuses writes until the other node follows it.
+  | To accept writes alone, run `valkeyduet promote --accept-data-loss --solo`.
+  | When the old primary returns it still believes it is the primary. Before applications reach it,
+  | run `valkeyduet rejoin` there.
+  ok    a promoted node that requires a replica refuses writes while it is alone
+  | this node is already a primary; it now accepts writes without a replica until it restarts (--solo)
+  ok    promote --solo lifts the requirement until the next restart
+  -- the default, for comparison
+  ok    without --require-replica: 3133 writes accepted in 22 s, 20 of them with the link cut, none refused
+  keys on A 3133, on B 259 while cut: what A accepted alone exists on A only until the link returns
+  ok    verify says IDENTICAL after the link returned
+== result: 14 ok, 0 failed

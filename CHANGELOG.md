@@ -1,0 +1,106 @@
+# Changelog
+
+All notable changes to valkeyduet are recorded here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the version
+numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+While the version is 0.x, any release may change commands, options or output.
+
+## [Unreleased]
+
+Nothing yet.
+
+## [0.1.0] - not tagged yet
+
+The first version. As of 2026-12-11 the code and the measurements below are
+complete and the repository has not been published. The tag `v0.1.0` will be
+made on the day it is published, and this heading then gets that date.
+
+### Added
+
+- `up`: starts one node's Valkey container as primary or replica with the
+  settings a pair needs (append-only file, no delay before a full copy, a
+  10 s replication timeout, a 64mb backlog, an ACL account for the peer). The
+  data directory remembers the node's role; a directory without its role file
+  is refused, so a wiped primary cannot empty its replica.
+- `quadlet`: writes the same container as a Podman Quadlet unit for systemd.
+- `status`: roles and the Valkey version of both nodes, the replication link,
+  how many bytes the replica is behind, and a canary timed until the replica
+  has it. Exit 0 healthy, 1 degraded. `--json` for machines.
+- `switch`: planned exchange of roles with Valkey's `FAILOVER`, from either
+  node. Both nodes store the new role.
+- `promote --accept-data-loss [--solo]`: makes the replica the primary when
+  the primary is gone. Without the option it explains what can be lost and
+  changes nothing.
+- `rejoin [--yes]`: turns a returned old primary into a replica of the peer,
+  after showing what only it has and keeping a snapshot of it.
+- `verify`: compares every key with the peer's by type, content and expiry.
+- `--require-replica`: the primary refuses writes while no replica follows it.
+- `--persistence aof|rdb|none`, `--backlog-size`, `--repl-timeout`,
+  `--announce`, `--extra-config`.
+- `bundle` and `load`: the Valkey image as a tar file with a checksum file,
+  for a server that cannot pull it. `load` refuses a file that does not match
+  its checksum and warns when the image is for another processor type.
+- `version` and `--version`: the tool, Python, the runtime, and for a node's
+  container the image, its id, platform and digests, and the server
+  version.
+- `cli`, `down`, `secret`.
+- Rootless Podman and Docker. Without `--runtime` or `VALKEYDUET_RUNTIME` the
+  tool uses Podman, or Docker on a host that has no Podman.
+- Passwords are kept in files of a private config directory and never put on
+  a command line.
+- Tests: `test/scenarios.sh` (twelve scenarios), `test/hostdir.sh` (data in a
+  host directory), `test/walkthrough.sh` (the operator's sequence of
+  `examples/README.md`), `test/offline.sh` (the image removed and loaded from
+  a `bundle` file). Every run prints the tool version, the host, the runtime,
+  the image id and digest, and the server version at its top.
+- `Makefile` (`make lint`, `make test`, `make clean`), a CI workflow, and a
+  plan for a test on two separate hosts (`docs/two-host-test.md`).
+
+### Tested with
+
+The logs are in [`test/results/`](test/results/README.md); what the numbers in
+them mean is in [`docs/scenarios.md`](docs/scenarios.md).
+
+| Started (UTC) | Host, runtime | Valkey | Script | Result |
+|---|---|---|---|---|
+| 2026-12-10T18:38:04Z | x86_64, Rocky Linux 9.8, rootless Podman 5.8.2, SELinux enforcing | 9.2.2, image id `sha256:80a99d0da7e6849533d851751302285eac5204ba06c24db3a3763e01eb4336aa` | `scenarios.sh` | 92 ok, 0 failed, 873 s |
+| 2026-12-10T18:53:13Z | the same | the same | `scenarios.sh`, second run | 92 ok, 0 failed, 869 s |
+| 2026-12-10T19:08:09Z | the same | the same | `hostdir.sh` | 9 ok, 0 failed |
+| 2026-12-10T19:08:32Z | the same | the same | `walkthrough.sh` | completed |
+| 2026-12-10T19:09:16Z | the same | the same | `offline.sh` | 7 ok, 0 failed |
+| 2026-12-10T18:40:21Z | arm64, macOS 26.5.2, Docker Desktop with engine 29.7.2 | 9.2.2, image id `sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91` | `scenarios.sh` | 87 ok, 0 failed, 764 s; the systemd half of t11 skipped |
+| 2026-12-10T18:53:07Z | the same | the same | `hostdir.sh` | 9 ok, 0 failed |
+| 2026-12-10T18:53:30Z | the same | the same | `walkthrough.sh` | completed |
+| 2026-12-10T18:54:15Z | the same | the same | `offline.sh` | 7 ok, 0 failed |
+
+On both hosts the pull of `docker.io/valkey/valkey:9.2` resolved to the index
+digest `sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91`.
+
+In every run the two nodes were containers on one machine.
+
+### Known limitations
+
+- No automatic failover and no fencing: when the primary dies, writes stop
+  until a person runs `promote`, and a returned old primary still acts as a
+  primary until `rejoin` is run there.
+- Replication is asynchronous: a write acknowledged by a primary that dies
+  may not have reached the replica. Measured losses are in the
+  [README](README.md#how-safe-is-an-acknowledged-write).
+- `rejoin` discards what only the old primary had; a snapshot is kept and
+  nothing merges it back.
+- The link between the nodes is not encrypted.
+- Clients are not redirected to the new primary.
+- The complete list is under "Known limitations" in the
+  [README](README.md#known-limitations).
+
+### Not measured
+
+- Two separate hosts with a real network between them.
+- A reboot or power loss of a host.
+- Valkey versions other than 9.2.2, and Redis.
+- Docker on Linux, Podman on macOS, Quadlet on arm64.
+- A `bundle` file made by one runtime and loaded by the other.
+- TLS, which valkeyduet does not configure.
+- The CI workflow, which has never run, and `shellcheck` on the test scripts.
+- Data sets larger than 200001 keys, values larger than 8 MiB, and clock
+  differences between the nodes.

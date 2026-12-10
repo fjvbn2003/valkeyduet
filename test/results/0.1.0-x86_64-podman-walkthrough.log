@@ -1,0 +1,236 @@
+valkeyduet walkthrough: podman version 5.8.2, image docker.io/valkey/valkey:9.2, 2026-12-10T19:08:32Z
+# tool: valkeyduet 0.1.0, python 3.9.25, bash 5.1.8(1)-release
+# host: Linux 5.14.0-687.10.1.el9_8.0.1.x86_64 x86_64, Rocky Linux 9.8 (Blue Onyx), 2 CPUs, 3833069568 B memory
+# runtime: podman version 5.8.2, rootless true, crun, network netavark, storage overlay
+# other containers running on this runtime when the run started: 0
+
+## 0. the image as a file, for servers that cannot pull
+[a machine that has the image]$ valkeyduet bundle
+    saved docker.io/valkey/valkey:9.2 to valkeyduet-image.tar
+    image id   sha256:80a99d0da7e6849533d851751302285eac5204ba06c24db3a3763e01eb4336aa
+    platform   linux/amd64
+    digest     docker.io/valkey/valkey@sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91
+    digest     docker.io/valkey/valkey@sha256:818fea220fdbaccee35349beeaa36d8def5b6183a43cac431c34b9386e14caeb
+    digest     docker.io/valkey/valkey@sha256:b47b071e96e2790da9f446a346cc61f8d8e743d24a43e55bf77186cf847e915f
+    file       131787264 bytes, sha256 cfe068e47d861d52bb7a5fe5cf254f2ff06c77cd4b9e69f56d7a15907f12438a
+    checksum   valkeyduet-image.tar.sha256
+    Copy both files and bin/valkeyduet to the other host, then run there: valkeyduet load valkeyduet-image.tar
+    [exit 0]
+[server 1]$ valkeyduet load valkeyduet-image.tar    # the same on server 2
+    checksum   ok (sha256 cfe068e47d861d52bb7a5fe5cf254f2ff06c77cd4b9e69f56d7a15907f12438a)
+    Loaded image: docker.io/valkey/valkey:9.2
+    image      docker.io/valkey/valkey:9.2
+    image id   sha256:80a99d0da7e6849533d851751302285eac5204ba06c24db3a3763e01eb4336aa
+    platform   linux/amd64
+    digest     docker.io/valkey/valkey@sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91
+    digest     docker.io/valkey/valkey@sha256:818fea220fdbaccee35349beeaa36d8def5b6183a43cac431c34b9386e14caeb
+    digest     docker.io/valkey/valkey@sha256:b47b071e96e2790da9f446a346cc61f8d8e743d24a43e55bf77186cf847e915f
+    [exit 0]
+
+## 1. one secret for both servers
+[server 1]$ (umask 077; valkeyduet secret > duet.secret)    # then copy the file to server 2
+    (the secret is 44 bytes with its line end; it is not printed here)
+
+## 2. the first server, as the primary
+[server 1]$ valkeyduet up --role primary --peer SERVER-2 --announce SERVER-1 --secret-file duet.secret
+    node up as primary in 797 ms (new data directory, 0 keys)
+    [exit 0]
+[server 1]$ valkeyduet status --timeout 3
+    this node                          primary, Valkey 9.2.2, 0 keys
+    peer                               UNREACHABLE (Could not connect to Valkey at 10.94.0.12:6379: No route to host)   <--
+    replication link                   no replica connected   <--
+    writes without a replica           accepted
+    DEGRADED
+    [exit 1]
+
+## 3. the second server, as the replica
+[server 2]$ valkeyduet up --role replica --peer SERVER-1 --announce SERVER-2 --secret-file duet.secret
+    node up as replica of 10.94.0.11:6379 in 1616 ms (0 keys)
+    [exit 0]
+[server 1]$ valkeyduet status
+    this node                          primary, Valkey 9.2.2, 0 keys
+    peer                               replica of 10.94.0.11:6379, Valkey 9.2.2, 0 keys
+    replication link                   up, last data from the primary 1 s ago
+    replica is behind by               0 bytes (primary at offset 170)
+    a write here reaches the peer      0.3 ms
+    writes without a replica           accepted
+    HEALTHY
+    [exit 0]
+[server 2]$ valkeyduet status
+    this node                          replica of 10.94.0.11:6379, Valkey 9.2.2, 0 keys
+    peer                               primary, Valkey 9.2.2, 0 keys
+    replication link                   up, last data from the primary 0 s ago
+    replica is behind by               0 bytes (primary at offset 289)
+    this node has the primary's writes yes (checked in 0.7 ms)
+    writes without a replica           accepted
+    HEALTHY
+    [exit 0]
+[server 1]$ valkeyduet verify
+    IDENTICAL: 0 keys
+    [exit 0]
+[server 1]$ valkeyduet version
+    valkeyduet 0.1.0
+    python     3.9.25
+    runtime    podman version 5.8.2
+    container  vd-a
+    image      docker.io/valkey/valkey:9.2
+    image id   sha256:80a99d0da7e6849533d851751302285eac5204ba06c24db3a3763e01eb4336aa
+    platform   linux/amd64
+    digest     docker.io/valkey/valkey@sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91
+    digest     docker.io/valkey/valkey@sha256:818fea220fdbaccee35349beeaa36d8def5b6183a43cac431c34b9386e14caeb
+    digest     docker.io/valkey/valkey@sha256:b47b071e96e2790da9f446a346cc61f8d8e743d24a43e55bf77186cf847e915f
+    server     Valkey 9.2.2
+    [exit 0]
+# image: docker.io/valkey/valkey:9.2, id sha256:80a99d0da7e6849533d851751302285eac5204ba06c24db3a3763e01eb4336aa, linux/amd64, digest docker.io/valkey/valkey@sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91 docker.io/valkey/valkey@sha256:818fea220fdbaccee35349beeaa36d8def5b6183a43cac431c34b9386e14caeb docker.io/valkey/valkey@sha256:b47b071e96e2790da9f446a346cc61f8d8e743d24a43e55bf77186cf847e915f
+# server: A Valkey 9.2.2, B Valkey 9.2.2, build e1fde3e9bfd988f7, as the container sees its system: Linux 5.14.0-687.10.1.el9_8.0.1.x86_64 x86_64
+
+## 4. writes go to the primary; the replica has them and refuses writes of its own
+[server 1]$ valkeyduet cli set greeting hello
+    OK
+    [exit 0]
+[server 2]$ valkeyduet cli get greeting
+    hello
+    [exit 0]
+[server 2]$ valkeyduet cli set greeting changed
+    READONLY You can't write against a read only replica.
+    
+    [exit 0]
+
+## 5. planned maintenance of server 1: exchange the roles first
+[server 1]$ valkeyduet switch
+    switched in 898 ms: the peer is now the primary (it was 0 bytes behind when the switch began)
+    the old primary follows it again after 898 ms (partial resync)
+    [exit 0]
+[server 1]$ valkeyduet status
+    this node                          replica of 10.94.0.12:6379, Valkey 9.2.2, 1 keys
+    peer                               primary, Valkey 9.2.2, 1 keys
+    replication link                   up, last data from the primary 1 s ago
+    replica is behind by               0 bytes (primary at offset 355)
+    this node has the primary's writes yes (checked in 1.0 ms)
+    writes without a replica           accepted
+    HEALTHY
+    [exit 0]
+[server 1]$ valkeyduet cli set greeting again
+    READONLY You can't write against a read only replica.
+    
+    [exit 0]
+[server 2]$ valkeyduet cli set greeting from-server-2
+    OK
+    [exit 0]
+[server 1]$ podman restart valkeyduet    # the maintenance
+[server 1]$ valkeyduet status
+    this node                          replica of 10.94.0.12:6379, Valkey 9.2.2, 1 keys
+    peer                               primary, Valkey 9.2.2, 1 keys
+    replication link                   up, last data from the primary 0 s ago
+    replica is behind by               0 bytes (primary at offset 609)
+    this node has the primary's writes yes (checked in 0.9 ms)
+    writes without a replica           accepted
+    HEALTHY
+    [exit 0]
+
+## 6. the primary (server 2) dies
+[server 2]$ podman kill valkeyduet    # stands in for a server that lost power
+[server 1]$ valkeyduet status --timeout 3
+    this node                          replica of 10.94.0.12:6379, Valkey 9.2.2, 1 keys
+    peer                               UNREACHABLE (Could not connect to Valkey at 10.94.0.12:6379: Connection timed out)   <--
+    replication link                   DOWN for 2 s   <--
+    DEGRADED
+    [exit 1]
+[server 1]$ valkeyduet promote
+    this node: replica of 10.94.0.12:6379, Valkey 9.2.2, 1 keys
+    the primary: unreachable (Could not connect to Valkey at 10.94.0.12:6379: Connection timed out)
+    the link to the primary has been down for 5 s; this node stopped at replication offset 609
+    Replication is asynchronous. Writes the primary accepted after that offset are not on this node,
+    and this node cannot know how many there are. They are lost to the pair when this node takes over.
+    Nothing changed. Run again with --accept-data-loss to promote this node.
+    [exit 1]
+[server 1]$ valkeyduet promote --accept-data-loss
+    this node: replica of 10.94.0.12:6379, Valkey 9.2.2, 1 keys
+    the primary: unreachable (Could not connect to Valkey at 10.94.0.12:6379: Connection timed out)
+    the link to the primary has been down for 8 s; this node stopped at replication offset 609
+    Replication is asynchronous. Writes the primary accepted after that offset are not on this node,
+    and this node cannot know how many there are. They are lost to the pair when this node takes over.
+    PROMOTED: this node is now the primary
+    When the old primary returns it still believes it is the primary. Before applications reach it,
+    run `valkeyduet rejoin` there.
+    [exit 0]
+[server 1]$ valkeyduet cli set order:1 taken-by-server-1-after-the-promote
+    OK
+    [exit 0]
+
+## 7. the old primary (server 2) comes back: two primaries, then rejoin
+[server 2]$ podman start valkeyduet
+[server 2]$ valkeyduet status
+    this node                          primary, Valkey 9.2.2, 1 keys
+    peer                               primary, Valkey 9.2.2, 2 keys
+    roles                              BOTH NODES ARE PRIMARY. Nothing is replicated. Choose the node whose data you give up and run `valkeyduet rejoin` there   <--
+    writes without a replica           accepted
+    DEGRADED
+    [exit 1]
+[server 2]$ valkeyduet cli set order:2 taken-by-server-2-after-it-came-back
+    OK
+    [exit 0]
+[server 2]$ valkeyduet rejoin
+    this node: primary, Valkey 9.2.2, 2 keys
+    the peer:  primary, Valkey 9.2.2, 2 keys
+    The two histories cannot be lined up by position (this node loaded its data from disk after a restart).
+    Compared key by key: 1 keys exist only on this node, 0 keys differ, 1 keys exist only on the peer.
+      only here     order:2
+    Becoming a replica replaces everything on this node with the peer's data.
+    Nothing changed. Run again with --yes to keep a snapshot of this node and rejoin.
+    [exit 1]
+[server 2]$ valkeyduet rejoin --yes
+    this node: primary, Valkey 9.2.2, 2 keys
+    the peer:  primary, Valkey 9.2.2, 2 keys
+    The two histories cannot be lined up by position (this node loaded its data from disk after a restart).
+    Compared key by key: 1 keys exist only on this node, 0 keys differ, 1 keys exist only on the peer.
+      only here     order:2
+    Becoming a replica replaces everything on this node with the peer's data.
+    snapshot of this node kept at /data/valkeyduet-backup/before-rejoin-20261210T190908Z.rdb (164 bytes) in its data directory
+    REJOINED: this node follows 10.94.0.11:6379 (full resync, 2 keys, link up after 694 ms)
+    [exit 0]
+[server 2]$ valkeyduet status
+    this node                          replica of 10.94.0.11:6379, Valkey 9.2.2, 2 keys
+    peer                               primary, Valkey 9.2.2, 2 keys
+    replication link                   up, last data from the primary 1 s ago
+    replica is behind by               0 bytes (primary at offset 714)
+    this node has the primary's writes yes (checked in 0.9 ms)
+    writes without a replica           accepted
+    HEALTHY
+    [exit 0]
+[server 2]$ valkeyduet verify --wait 30
+    IDENTICAL: 2 keys
+    [exit 0]
+[server 2]$ valkeyduet cli exists order:2
+    0
+    [exit 0]
+[server 2]$ podman exec valkeyduet ls /data/valkeyduet-backup
+    before-rejoin-20261210T190908Z.rdb
+
+## 8. server 2 loses its data and is filled again from server 1
+[server 2]$ valkeyduet down
+    removed container vd-b; the data and the config directory are kept
+[server 2]$ podman volume rm valkeyduet-data
+[server 2]$ valkeyduet up --role replica --peer SERVER-1 --announce SERVER-2 --secret-file duet.secret
+    node up as replica of 10.94.0.11:6379 in 1581 ms (2 keys)
+    [exit 0]
+[server 2]$ valkeyduet status
+    this node                          replica of 10.94.0.11:6379, Valkey 9.2.2, 2 keys
+    peer                               primary, Valkey 9.2.2, 2 keys
+    replication link                   up, last data from the primary 1 s ago
+    replica is behind by               0 bytes (primary at offset 884)
+    this node has the primary's writes yes (checked in 0.9 ms)
+    writes without a replica           accepted
+    HEALTHY
+    [exit 0]
+[server 2]$ valkeyduet verify --wait 30
+    IDENTICAL: 2 keys
+    [exit 0]
+
+## 9. taking the pair down
+[server 1]$ valkeyduet down
+    removed container vd-a; the data and the config directory are kept
+[server 2]$ valkeyduet down
+    removed container vd-b; the data and the config directory are kept
+# walkthrough finished
+# exit 0, wall time 44 s

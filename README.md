@@ -1,0 +1,505 @@
+# valkeyduet
+
+Valkey on two servers: one primary, one replica, and one command to exchange
+them. No third node, no Sentinel, no shared volume, no virtual IP. Podman
+(rootless) or Docker is all it needs.
+
+It is written for the operator who has two servers on premises, cannot run
+Kubernetes there, and has Podman or Docker and nothing else, often without a
+registry to pull from.
+
+Each server runs its own Valkey in a container. One accepts writes, the other
+keeps a copy through Valkey's built-in replication. valkeyduet does not decide
+by itself which one is the primary. A person does, with one command, and the
+tool makes that command safe.
+
+> **Read this first.**
+>
+> - **There is no automatic failover.** When the primary dies, writes stop
+>   until a person runs `valkeyduet promote` on the replica. Two nodes cannot
+>   tell a dead peer from a cut link, and a replica that promotes itself on a
+>   cut link gives you two primaries.
+> - **Acknowledged writes can be lost.** Replication is asynchronous: a write
+>   the primary acknowledged may not be on the replica, and `promote` then
+>   loses it. Measured on the test rig (t03): when the primary first lost the
+>   link to its replica, went on serving its client for 2 s and was then
+>   killed, every write it had acknowledged after the break was gone, 417 of
+>   976 on one host and 286 of 654 on the other. With `--require-replica` and
+>   15 s between the break and the kill, 2019 and 1482 acknowledged writes were
+>   gone. When the primary was killed while the link was healthy, no
+>   acknowledged write was missing in 8 runs on either host (557902 and
+>   67114 acknowledged writes). That is a result of the rig, where the
+>   replica is a fraction of a millisecond away, and not a guarantee: between
+>   two real servers the window is wider, and that was not measured.
+> - **A primary that comes back after a promote still acts as a primary.**
+>   Nothing fences it. `rejoin` turns it into a replica and discards what only
+>   it had; a snapshot is kept, nothing merges it back.
+> - **Clients are not redirected.** The application has to know both
+>   addresses.
+>
+> If you need failover without a person, use three machines.
+
+valkeyduet is one Python file (standard library only) that
+
+- starts the container with the settings a pair needs, or writes a Podman
+  Quadlet unit for it (`up`, `quadlet`),
+- tells you who is primary, whether the replica is following, how far behind
+  it is, how long a write takes to arrive, and which Valkey version each node
+  runs (`status`),
+- exchanges the roles without losing a write (`switch`),
+- makes the replica the primary when the primary is gone, after telling you
+  what that can cost (`promote`),
+- turns a returned old primary into a replica, after showing what only it has
+  and keeping a snapshot of it (`rejoin`),
+- compares the two data sets key by key (`verify`),
+- carries the Valkey image to a server that cannot pull it (`bundle`, `load`),
+- prints the versions of everything involved: the tool, the runtime, the
+  image and its digest, the server (`version`).
+
+[한국어 문서](README.ko.md) · [Two servers, step by step](examples/README.md) · [Design notes](docs/design.md) · [Measured scenarios](docs/scenarios.md) · [Changelog](CHANGELOG.md)
+
+Status: experimental (0.1.0; [changelog](CHANGELOG.md)). Measured with Valkey
+9.2.2 on two hosts, each time with the two nodes as containers on one
+machine: rootless Podman 5.8.2 on Rocky Linux 9.8 (x86_64), and Docker 29.7.2
+on macOS (arm64, Docker Desktop). The exact versions, image digests and logs
+are under [Tested with](#tested-with). It has not been measured between two
+real servers ([what was measured and what was not](docs/scenarios.md);
+[what a two-server test needs](docs/two-host-test.md)). Released under the
+[MIT No Attribution](LICENSE) license.
+
+## Why not Sentinel, or Valkey Cluster?
+
+This section is general knowledge about those designs. Nothing in it was
+measured for this project: no Sentinel and no cluster was set up or tested.
+
+- **Sentinel** promotes a replica when a majority of Sentinel processes
+  agrees that the primary is down. Its documentation asks for at least three
+  Sentinels on machines that fail independently. With two servers you can run
+  two Sentinels: then either one server's death leaves no majority and nothing
+  is promoted, or you lower the bar and a cut link can produce two primaries.
+- **Valkey Cluster** needs a majority of its primaries to agree on a failover,
+  so it starts at three primaries.
+- **Two primaries that replicate to each other** do not exist in open-source
+  Valkey.
+
+valkeyduet takes what is left: plain replication, and a person who decides.
+The price is the box above.
+
+## Quick start
+
+On both servers: Podman (measured with 5.8.2; Quadlet needs 4.4 or later
+according to the Podman documentation) or Docker (measured with 29.7.2),
+Python 3.6+ (measured with 3.9.25 and 3.9.6), and the Valkey image. Port 6379
+must be reachable from the other server; nothing else crosses the link.
+
+valkeyduet uses Podman unless told otherwise (`--runtime docker` or
+`VALKEYDUET_RUNTIME=docker`). On a host that has Docker and no Podman it picks
+Docker by itself.
+
+A server that cannot pull the image gets it as a file:
+
+```sh
+bin/valkeyduet bundle                    # where the image is: writes valkeyduet-image.tar and its .sha256
+bin/valkeyduet load valkeyduet-image.tar # on each server, after copying both files
+```
+
+Then:
+
+```sh
+bin/valkeyduet secret > duet.secret      # once; copy the same file to both servers
+chmod 600 duet.secret
+
+# on server 1
+bin/valkeyduet up --role primary --peer server-2 --secret-file duet.secret --data /srv/valkeyduet
+# on server 2
+bin/valkeyduet up --role replica --peer server-1 --secret-file duet.secret --data /srv/valkeyduet
+
+bin/valkeyduet status
+bin/valkeyduet verify
+```
+
+```text
+$ bin/valkeyduet status
+this node                          primary, Valkey 9.2.2, 0 keys
+peer                               replica of 10.94.0.11:6379, Valkey 9.2.2, 0 keys
+replication link                   up, last data from the primary 1 s ago
+replica is behind by               0 bytes (primary at offset 289)
+a write here reaches the peer      0.3 ms
+writes without a replica           accepted
+HEALTHY
+```
+
+`verify` on the same pair, after 200001 keys had been loaded, printed
+`IDENTICAL: 200001 keys`.
+
+And on the primary 12 s after the link to the replica was cut (exit status 1):
+
+```text
+this node                          primary, Valkey 9.2.2, 1000 keys
+peer                               UNREACHABLE (Could not connect to Valkey at 10.94.0.12:6379: Connection timed out)   <--
+replication link                   no replica connected   <--
+writes without a replica           accepted
+DEGRADED
+```
+
+(Output from the test rig on the x86_64 host, where the two nodes are
+containers on one machine and `10.94.0.0/24` is the rig's stand-in for the
+wire between two servers. The canary time is not what a real network would
+give.)
+
+`--role` matters on the first start only. Afterwards the data directory
+remembers the node's role, so a node that became a replica through `switch`
+is still a replica after a reboot.
+
+`up` writes a random admin password to `~/.config/valkeyduet/valkeyduet/` and
+mounts that directory into the container, read-only. To open an admin session
+on a node:
+
+```sh
+bin/valkeyduet cli            # valkey-cli as the local admin
+bin/valkeyduet cli dbsize
+```
+
+Applications connect to port 6379 of the primary and need both addresses:
+after a switch the old primary answers writes with `READONLY`, and the
+application must try the other node. Give applications their own ACL users in
+a file and pass it to `up` on both nodes with `--extra-config`; ACL users are
+not replicated (checked once by hand on the arm64 host, see
+[docs/scenarios.md](docs/scenarios.md#supplementary-check)).
+
+The whole sequence with every answer, from the image file to a returned old
+primary, is in [examples/README.md](examples/README.md).
+
+### Started by systemd (rootless Podman)
+
+```sh
+bin/valkeyduet quadlet --role replica --peer server-1 --secret-file duet.secret --data /srv/valkeyduet
+systemctl --user daemon-reload
+systemctl --user start valkeyduet
+loginctl enable-linger "$USER"     # without this the container stops when you log out
+```
+
+Measured on the x86_64 host (t11): systemd started the generated unit, the
+node followed the primary, and `switch` and `verify` worked against it. A
+reboot of the host with the unit enabled was not measured.
+
+## Commands
+
+Every command runs on a node and acts on that node's container (`--name`,
+default `valkeyduet`). Only `switch` changes anything on the other node.
+
+| Command | What it does |
+|---|---|
+| `secret` | Prints a random secret for `--secret-file`. |
+| `up --role primary\|replica --peer HOST[:PORT] --secret-file F` | Starts this node's container. `--dry-run` prints the `podman run` or `docker run` lines. |
+| `quadlet ...` | Writes the same container as a Podman Quadlet unit. |
+| `down` | Stops and removes the container. Data and config stay. |
+| `status [--json]` | Roles and the Valkey version of both nodes, the replication link, how many bytes the replica is behind, and the time a canary takes to reach the replica. Exit 0 healthy, 1 degraded. |
+| `switch` | Planned exchange of roles with Valkey's `FAILOVER`. Needs both nodes. Run it on either one. |
+| `promote --accept-data-loss [--solo]` | The primary is gone: this replica becomes the primary. Without the option it only explains what can be lost. |
+| `rejoin [--yes]` | This node, a former primary, becomes a replica of the peer. Without `--yes` it only shows what this node has that the peer does not. With it, a snapshot is kept first. |
+| `verify [--wait N] [--ignore-ttl] [--json]` | Compares every key with the peer's: type, content, expiry. Exit 0 identical, 1 different. |
+| `cli [ARGS]` | `valkey-cli` on this node as the local admin. |
+| `bundle [--out FILE]` | Saves the Valkey image to a tar file and writes `FILE.sha256` next to it. Does not pull: the image must be on the machine. |
+| `load FILE` | Checks FILE against `FILE.sha256` and refuses it if they differ. Then loads it, prints the image's id and platform, and warns if the image is for another processor type than this host's. |
+| `version` | The versions of valkeyduet, Python and the runtime; the image of this node's container with its id, platform and the digests the runtime lists for it; the Valkey server version. Without a container it describes the image `up` would use. |
+
+`up` and `quadlet` also take `--data` (named volume or host directory),
+`--publish` (default `6379:6379`), `--network`, `--image`, `--conf`,
+`--announce`, `--require-replica`, `--max-lag`, `--persistence aof|rdb|none`,
+`--backlog-size`, `--repl-timeout`, `--extra-config` and `--replace-data`.
+Every command that touches a container takes `--runtime podman|docker`.
+
+`--announce HOST[:PORT]` is the address at which the other node reaches this
+one. Set it when that differs from what the other node sees on an incoming
+connection (NAT, some rootless Podman networks). `switch` checks this before
+it changes anything and says so if the address is wrong.
+
+## Changing roles
+
+There are three ways, and they differ in what they can lose.
+
+| Situation | Command | Loses writes? |
+|---|---|---|
+| Both nodes up, the other one should be primary (maintenance, reboot) | `switch`, on either node | No (t02) |
+| The primary is gone | `promote --accept-data-loss`, on the replica | Whatever the replica had not received (t03) |
+| The old primary is back and there are two primaries | `rejoin --yes`, on the old primary | Everything only the old primary has; a snapshot is kept (t04) |
+
+### switch
+
+```text
+$ bin/valkeyduet switch
+switched in 82 ms: the peer is now the primary (it was 0 bytes behind when the switch began)
+the old primary follows it again after 82 ms (partial resync)
+```
+
+Valkey holds writes on the primary, waits until the replica has everything,
+and hands over. A client that was writing sees one pause and then a `READONLY`
+error from the old primary. Measured with one client writing as fast as it
+could, eight switches on each host (t02):
+
+| | x86_64, Podman | arm64, Docker |
+|---|---|---|
+| Time until the other node was primary | 82, 541, 613, 481, 415, 461, 308, 537 ms | 430, 531, 416, 995, 130, 986, 101, 994 ms |
+| The client's longest wait between two acknowledged writes (three loads) | 131.3 to 675.8 ms | 475.5 to 996.3 ms |
+| Errors the client saw | 8, one per switch | 8, one per switch |
+| Acknowledged writes missing on the new primary | 0 of 592277 | 0 of 60871 |
+| Four switches with no client writing | 1, 1, 3, 1 ms | 3, 88, 4, 100 ms |
+
+After a switch both nodes store their new role in the data directory.
+Restarting both containers did not undo it (t02).
+
+### promote
+
+```text
+$ bin/valkeyduet promote --accept-data-loss
+this node: replica of 10.94.0.11:6379, Valkey 9.2.2, 1000 keys
+the primary: unreachable (Could not connect to Valkey at 10.94.0.11:6379: Connection timed out)
+the link to the primary has been down for 8 s; this node stopped at replication offset 35985
+Replication is asynchronous. Writes the primary accepted after that offset are not on this node,
+and this node cannot know how many there are. They are lost to the pair when this node takes over.
+PROMOTED: this node is now the primary
+When the old primary returns it still believes it is the primary. Before applications reach it,
+run `valkeyduet rejoin` there.
+```
+
+Without `--accept-data-loss` it prints the first five lines and
+`Nothing changed. Run again with --accept-data-loss to promote this node.`,
+and exits with status 1.
+
+`promote` refuses while the primary is reachable, because `switch` does the
+same without loss. It cannot keep the old primary away: nothing fences it.
+If that server comes back, it comes back as a primary with its data and
+accepts writes. Keep it stopped, or keep applications away from it, until
+you have run `rejoin` there.
+
+### rejoin
+
+```text
+$ bin/valkeyduet rejoin
+this node: primary, Valkey 9.2.2, 99078 keys
+the peer:  primary, Valkey 9.2.2, 99058 keys
+The two histories cannot be lined up by position (this node loaded its data from disk after a restart).
+Compared key by key: 50 keys exist only on this node, 0 keys differ, 30 keys exist only on the peer.
+  only here     only-a:1
+  only here     only-a:10
+  only here     only-a:11
+  only here     only-a:12
+  only here     only-a:13
+  only here     only-a:14
+  only here     only-a:15
+  only here     only-a:16
+  only here     only-a:17
+  only here     only-a:18
+  ... (40 more; raise --limit to see them)
+Becoming a replica replaces everything on this node with the peer's data.
+Nothing changed. Run again with --yes to keep a snapshot of this node and rejoin.
+```
+
+With `--yes` the node writes a snapshot to
+`/data/valkeyduet-backup/before-rejoin-<time>.rdb`, then follows the peer.
+Its own data is replaced. In the three cases measured on each host (old
+primary killed and restarted; link cut with no write on the old primary; link
+cut with 20 writes on it) the peer sent a complete copy every time (full
+resync), and the discarded keys were in the snapshot (t04). The snapshot is a
+normal Valkey RDB file; nothing merges it back for you.
+
+## How safe is an acknowledged write
+
+Replication is asynchronous in every mode. What you choose is what the
+primary does when it has no replica. All numbers are from t03 and t06 of the
+two release runs; "lost" means acknowledged to the client and not on the
+replica.
+
+| | x86_64, Podman | arm64, Docker |
+|---|---|---|
+| **Default.** Primary killed, link healthy until then, 8 runs | 0 lost of 557902 acknowledged | 0 lost of 67114 |
+| Primary killed 2 s after the link broke | 417 of 976 lost: all those after the break | 286 of 654 lost |
+| The same with `WAIT 1 100` after every write | 0 confirmed writes lost, 11 reported unconfirmed | 0 lost, 10 unconfirmed |
+| Link cut, replica alive, 20 s | the primary accepted 4125 writes, none refused | 3078 accepted, none refused |
+| **`--require-replica`.** Replica stopped; killed | first write refused after 143 ms; 23 ms | 105 ms; 35 ms |
+| Link cut, replica alive | first write refused after 10520 ms | 9432 ms |
+| Primary killed 15 s after the link broke | 2019 lost (about 10.7 s worth), then 848 refused | 1482 lost (about 11.1 s), then 532 refused |
+
+Not measured: `--require-replica` with a primary killed while the link is
+healthy or 2 s after it broke, and the default with a 15 s gap.
+
+`--require-replica` sets `min-replicas-to-write 1` and
+`min-replicas-max-lag 10`. It puts a bound on the loss (about the last 10 s)
+and pays for it with availability: with one node down, the other one refuses
+writes with `NOREPLICAS Not enough good replicas to write.`, also after a
+`promote`, until you run `promote --solo`.
+
+A client that must know that one particular write reached the replica sends
+`WAIT 1 <ms>` after it and treats a reply of 0 as "not confirmed". Measured
+(t03): with `WAIT 1 100` after every write, no confirmed write was lost in
+any run on either host, including the run with the broken link. One client
+then wrote 6528 to 6701 writes per second instead of 14666 to 15004 on the
+x86_64 host, and 683 to 809 instead of 1480 to 1666 on the arm64 host.
+
+The results with a healthy link are what one machine can show: the replica is
+a fraction of a millisecond away. With a real network between two servers the
+window is wider. That was not measured.
+
+## Persistence
+
+The replica copies whatever the primary has, including nothing.
+
+| `--persistence` | Primary killed and restarted | Clean restart |
+|---|---|---|
+| `aof` (default) | all 1000 keys back on both nodes (killed 2 s after the last write) | all keys back |
+| `rdb` | back to the last snapshot: 500 newer keys lost, **and the replica, which had them, was set back too** | all keys back (Valkey saves on shutdown) |
+| `none` | **empty, and the replica was emptied** (1435 ms after the restart on x86_64, 1322 ms on arm64) | the same |
+
+Measured in t07, with the same outcome on both hosts. With `aof` Valkey writes
+the file to disk once a second (`appendfsync everysec`, its default), so a
+kill can cost the last second; that window is general knowledge and was not
+measured. So:
+
+- With `none`, a primary must never restart on its own. valkeyduet creates
+  that container without a restart policy, but a reboot or an operator can
+  still start it. Promote the replica first.
+- A node with `none` still loads a `dump.rdb` that lies in its data
+  directory. In t07 a snapshot made by hand brought 500 old keys back on both
+  nodes after a restart.
+- A data directory that was wiped is caught: the node finds no role file and
+  refuses to start, and the replica keeps its data. The way out is `promote`
+  on the replica, then `up --role replica` on the wiped node (t07).
+
+How a restarted node catches up also depends on this setting. A node that
+loaded its data from the append-only file needed a complete copy afterwards
+(full resync); a cleanly stopped node with `rdb` continued where it had
+stopped (t07, t08). With a large data set that is the difference between
+seconds and a full transfer.
+
+## Failure scenarios
+
+`test/scenarios.sh`, one run per column: 92 ok, 0 failed in 873 s on
+x86_64 with rootless Podman, and 87 ok, 0 failed in 764 s on arm64 with
+Docker (there the systemd half of t11 is skipped). Both nodes were containers
+on one machine, so the times contain no real network delay. On the arm64
+machine 14 other containers were running when the run started. The x86_64
+host is a virtual machine that ran no other container then; what else its
+physical host was doing is not known. A second run on x86_64 gave 92
+ok, 0 failed in 869 s. What each number means, and where the two hosts
+differ, is in [docs/scenarios.md](docs/scenarios.md).
+
+| | Scenario | x86_64, Podman | arm64, Docker |
+|---|---|---|---|
+| t01 | `up` on an empty pair, primary and replica | 1890 ms and 1664 ms | 1864 ms and 1759 ms |
+| t01 | One write on the primary until it is readable on the replica (50 writes) | median 0.13 ms (0.12 to 3.03) | median 1.28 ms (0.96 to 2.36) |
+| t01 | `status` canary on the primary, 5 runs | 0.4, 0.5, 0.5, 0.8, 0.4 ms | 1.4, 1.5, 1.6, 4.8, 2.0 ms |
+| t01 | An empty replica joins a primary holding 200001 keys | 1645 ms | 2099 ms |
+| t01 | `verify` of 200001 keys | 2607 ms | 3316 ms |
+| t02 | `switch` while a client writes: time until the other node is primary, 8 switches | 82 to 613 ms | 101 to 995 ms |
+| t02 | Acknowledged writes missing after those switches | 0 of 592277 | 0 of 60871 |
+| t03 | Primary killed (SIGKILL) under load, link healthy: acknowledged writes missing on the replica, 8 runs | 0 of 557902 | 0 of 67114 |
+| t03 | Primary loses the link, serves its client 2 s more, is killed | 417 of 976 acknowledged writes missing | 286 of 654 |
+| t03 | `promote --accept-data-loss` with the primary dead | 4082 ms, most of it waiting for the dead peer | 3548 ms |
+| t04 | Old primary returns after a promote: two primaries. `rejoin --yes` there | full resync, link up after 965 ms; its own keys gone, all in the snapshot | full resync, 365 ms |
+| t05 | Link cut for 15 s and for 75 s, writes meanwhile. Replica complete after the link returned | 4383 ms (partial resync) and 304 ms (partial resync) | 347 ms (partial resync) and 948 ms (partial resync) |
+| t05 | The same with a 1mb backlog and 3 MB written during the cut | full resync, 6718 ms | full resync, 729 ms |
+| t06 | `--require-replica`: first write refused after the replica stops, is killed, loses the link | 143 ms, 23 ms, 10520 ms | 105 ms, 35 ms, 9432 ms |
+| t07 | Persistence traps (table above); wiped data directory refused | 9 checks ok | 9 checks ok |
+| t08 | Replica stopped, 20000 keys written, replica started: complete after | 1934 ms with `aof` (full resync), 57 ms with `rdb` (partial resync) | 1824 ms (full resync), 38 ms (partial resync) |
+| t09 | `verify` finds 8 differences made on purpose in 13 keys | all 8 | all 8 |
+| t10 | Passwords in process lists, container definitions, logs | none in 133 samples | none in 51 samples |
+| t11 | Quadlet unit run by systemd | 6 checks ok: started, followed, `switch`, `verify` | unit content checked; the rest skipped (needs Podman and systemd) |
+| t12 | `bundle` and `load`: image file with checksum, a cut file refused | 5 checks ok, file of 131787264 bytes | 5 checks ok, 50994176 bytes |
+
+## Tested with
+
+valkeyduet 0.1.0. Each line is one run. The header of every log is printed by
+the test itself.
+
+| Started (UTC) | Host | Runtime | Valkey | What ran | Result | Log |
+|---|---|---|---|---|---|---|
+| 2026-12-10T18:38:04Z | x86_64 virtual machine, Rocky Linux 9.8, kernel 5.14.0-687.10.1.el9_8.0.1, 2 CPUs, SELinux enforcing | Podman 5.8.2, rootless | server 9.2.2; image `docker.io/valkey/valkey:9.2`, id `sha256:80a99d0da7e6…`, linux/amd64 | `test/scenarios.sh`, t01 to t12 | 92 ok, 0 failed, 873 s | [scenarios](test/results/0.1.0-x86_64-podman-scenarios.log) |
+| 2026-12-10T18:53:13Z | the same | the same | the same | the same, second run | 92 ok, 0 failed, 869 s | [scenarios, run 2](test/results/0.1.0-x86_64-podman-scenarios-run2.log) |
+| 2026-12-10T19:08:09Z | the same | the same | the same | `test/hostdir.sh` (data in a host directory, `:Z` label) | 9 ok, 0 failed | [hostdir](test/results/0.1.0-x86_64-podman-hostdir.log) |
+| 2026-12-10T19:08:32Z | the same | the same | the same | `test/walkthrough.sh` | completed | [walkthrough](test/results/0.1.0-x86_64-podman-walkthrough.log) |
+| 2026-12-10T19:09:16Z | the same | the same | the same | `test/offline.sh` (image removed, loaded from the `bundle` file) | 7 ok, 0 failed | [offline](test/results/0.1.0-x86_64-podman-offline.log) |
+| 2026-12-10T18:40:21Z | arm64, macOS 26.5.2 (Darwin 25.5.0), 10 CPUs | Docker Desktop, engine 29.7.2, Linux VM with kernel 7.0.12-linuxkit | server 9.2.2; the same tag, id `sha256:1789cb9924bd…`, linux/arm64 | `test/scenarios.sh`, t01 to t12 (systemd half of t11 skipped) | 87 ok, 0 failed, 764 s | [scenarios](test/results/0.1.0-arm64-docker-scenarios.log) |
+| 2026-12-10T18:53:07Z | the same | the same | the same | `test/hostdir.sh` | 9 ok, 0 failed | [hostdir](test/results/0.1.0-arm64-docker-hostdir.log) |
+| 2026-12-10T18:53:30Z | the same | the same | the same | `test/walkthrough.sh` | completed | [walkthrough](test/results/0.1.0-arm64-docker-walkthrough.log) |
+| 2026-12-10T18:54:15Z | the same | the same | the same | `test/offline.sh` | 7 ok, 0 failed | [offline](test/results/0.1.0-arm64-docker-offline.log) |
+
+On both hosts the pull of that tag resolved to the same index digest,
+`sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91`
+(the tags `9.2.2` and `9.2` pointed to it on 2026-12-10). The full ids and
+digests are in the log headers, and
+[test/results/README.md](test/results/README.md) lists every kept log,
+including the earlier runs.
+
+To see what a node of yours runs:
+
+```text
+$ bin/valkeyduet version
+valkeyduet 0.1.0
+python     3.9.25
+runtime    podman version 5.8.2
+container  vd-a
+image      docker.io/valkey/valkey:9.2
+image id   sha256:80a99d0da7e6849533d851751302285eac5204ba06c24db3a3763e01eb4336aa
+platform   linux/amd64
+digest     docker.io/valkey/valkey@sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91
+digest     docker.io/valkey/valkey@sha256:818fea220fdbaccee35349beeaa36d8def5b6183a43cac431c34b9386e14caeb
+digest     docker.io/valkey/valkey@sha256:b47b071e96e2790da9f446a346cc61f8d8e743d24a43e55bf77186cf847e915f
+server     Valkey 9.2.2
+```
+
+(From the x86_64 host. The first two digest lines are what the image was
+pulled by, the index and the linux/amd64 image. The third is one Podman
+listed after the same image had been loaded from a `bundle` file during the
+tests; compare image ids, not digests, between a pulled and a loaded image.)
+
+## Known limitations
+
+- **No automatic failover, no fencing, no client redirection.** Everything in
+  "Read this first".
+- **Writes stop when the primary stops** until a person promotes the replica.
+- **`rejoin` discards.** The node's own writes survive only in the snapshot.
+  In all measured cases the rejoin was a full copy, also when the old primary
+  had taken no write while it was cut off.
+- **The link is not encrypted.** No TLS between the nodes; use a private link
+  or a tunnel ([SECURITY.md](SECURITY.md)).
+- **`verify` walks every key** on both nodes with a script, 1000 keys per
+  step, and holds one digest per key in memory. Measured up to 200001 small
+  keys. Not compared: stream consumer groups, and expiry of single hash
+  fields.
+- **ACL users, and settings changed at run time with `CONFIG SET`, are not
+  replicated** and not kept across a restart. Put them in a file for
+  `--extra-config` on both nodes.
+- **One replica.** `switch` refuses a primary with more than one.
+- **`bundle` saves the image for the processor type of the machine it runs
+  on.** A file made on arm64 holds a linux/arm64 image, which is not what an
+  x86_64 server needs. `load` compares the image's platform with the host's
+  and warns when they differ; that warning was not exercised, because no
+  file was carried between the two processor types. Loading a file made by
+  Docker into Podman, or the other way round, was not measured either.
+- **Not measured:** two real servers with a real network between them; a
+  reboot or power loss of a host; Docker on Linux, Podman on macOS, Quadlet
+  on arm64; Valkey versions other than 9.2.2, and Redis; data sets larger
+  than 200001 small keys (35.44M of memory, as Valkey reports it); a backlog overrun other than the 1mb case; TLS;
+  clock differences between the nodes; the CI workflow in this repository,
+  which has never run, and `shellcheck` on the test scripts.
+
+## Development
+
+```sh
+make lint                   # syntax of the tool and the scripts; shellcheck if installed
+make test                   # all scenarios; 13 to 15 minutes on the two test hosts
+make test T="t01 t02"       # some of them
+make clean                  # remove what an interrupted run left behind
+```
+
+The other checks are run directly: `test/hostdir.sh`, `test/walkthrough.sh`,
+and `test/offline.sh`, which removes the Valkey image from the machine and
+loads it back from a file. [CONTRIBUTING.md](CONTRIBUTING.md) has the rules.
+
+## Related
+
+[pgduet](https://github.com/fjvbn2003/pgduet) does this for PostgreSQL and
+[mariaduet](https://github.com/fjvbn2003/mariaduet) for MariaDB. Those two
+keep both nodes writable. Valkey cannot, so valkeyduet keeps one primary and
+makes changing it a one-line job.

@@ -1,0 +1,282 @@
+# Design notes
+
+Numbers in this file come from one run of `test/scenarios.sh`; the full output
+and the test host are in [scenarios.md](scenarios.md). Statements about
+Sentinel and about Valkey Cluster were not measured here and are marked as
+general knowledge.
+
+## Layout
+
+```
+        server 1                                   server 2
+ +--------------------------+                +--------------------------+
+ | container "valkeyduet"   |      6379      | container "valkeyduet"   |
+ |  valkey-server (primary) | -------------> |  valkey-server (replica) |
+ |   accepts writes         |  replication   |   read-only copy         |
+ +--------------------------+                +--------------------------+
+   data: /data (AOF, snapshots, role file)     data: /data
+   ~/.config/valkeyduet/NAME                   ~/.config/valkeyduet/NAME
+     admin.pw  secret  node.conf  duet.env  cli.sh  init.sh  start.sh
+```
+
+One container per server, nothing else: no Sentinel, no proxy, no agent, no
+third node. One TCP port crosses the link.
+
+The `valkeyduet` command runs on a node. It reaches the local server and the
+peer through `valkey-cli` inside its own container: the local server as the
+`default` user, the peer as the restricted account `valkeyduet`.
+
+## Why one primary, one replica, and a human
+
+Open-source Valkey has no two-way replication. A key lives on one primary and
+is copied, asynchronously, to replicas. So a pair is a primary and a replica,
+and the question is who decides when the replica takes over.
+
+With two nodes, nobody can decide that safely by machine. When the replica
+stops hearing from the primary it cannot tell "the primary is dead" from "the
+link is down and the primary is still serving its clients". Promoting in the
+second case gives two primaries that both accept writes, and one side's writes
+are thrown away later. Majority voting solves this, and a majority of two is
+two.
+
+- Sentinel (general knowledge, not measured here) promotes a replica when a
+  majority of Sentinel processes agrees that the primary is down. Its
+  documentation asks for at least three Sentinels on independent machines.
+  Two Sentinels on two servers either cannot fail over when one server dies
+  (quorum 2) or can split (quorum 1).
+- Valkey Cluster (general knowledge, not measured here) needs a majority of
+  primaries to authorise a failover, which means at least three primaries.
+
+valkeyduet therefore does not automate the decision. It makes the three manual
+moves safe and short:
+
+| Situation | Command | Loses writes? |
+|---|---|---|
+| Both nodes up, you want the other one to be primary | `switch` | No (t02) |
+| The primary is gone | `promote --accept-data-loss` on the replica | Possibly: whatever the replica had not received (t03) |
+| The old primary is back | `rejoin --yes` on the old primary | Everything only the old primary has; a snapshot is kept (t04) |
+
+## The server settings and why
+
+`up` writes `node.conf` and the server reads it on standard input at every
+start. Only the role is remembered elsewhere (next section).
+
+| Setting | Why |
+|---|---|
+| `appendonly yes` (`--persistence aof`, the default) | A primary that restarts must come back with its data, because the replica copies whatever the primary has. Measured in t07: with the append-only file a killed primary came back with all 1000 keys; with snapshots only it came back with the last snapshot and the replica was set back to it; with no persistence it came back empty and emptied the replica. |
+| `repl-diskless-sync-delay 0` | Valkey waits 5 s before a full copy so that several replicas can share it. A pair has one replica. Measured in t01: `up` of an empty replica took 1664 ms with 0 and 5675 ms with Valkey's default on the x86_64 host, 1759 ms and 6852 ms on the arm64 host. |
+| `repl-timeout 10`, `repl-ping-replica-period 2` | Valkey's default is 60 s of silence before a node gives up on the link. See "The 10 second timeout" below. |
+| `repl-backlog-size 64mb` | The primary keeps this much of its write stream for a replica that was away. A replica that returns within it gets only what it missed; beyond it, a full copy. Valkey's default is 10mb. Measured in t05 with 1mb: 3 MB written during a 15 s cut forced a full resync. |
+| `repl-backlog-ttl 0` | By default a primary drops the backlog an hour after its last replica left. With 0 it keeps it, so only the size decides. |
+| `min-replicas-to-write 1`, `min-replicas-max-lag 10` (`--require-replica` only) | The primary refuses writes when no replica has reported within the last 10 s. See "The two write-safety settings". |
+| `replica-announce-ip`, `replica-announce-port` (`--announce`) | After a switch the old primary follows the address under which it knew its replica. Behind NAT or rootless Podman's port forwarding that address is not the replica's real one unless the replica announces it. |
+| `user default on >... ~* &* +@all` | The local admin, a random password per node. |
+| `user valkeyduet on >... %R~* -@all +@read +eval_ro +select +info +ping +echo +psync +replconf +failover +config\|rewrite`, `primaryuser`, `primaryauth` | The account the other node uses: replicate, read, and the two commands `switch` needs. See [SECURITY.md](../SECURITY.md). |
+
+### The 10 second timeout
+
+Measured in t05. The link was cut for 15 s and for 75 s while the primary took
+writes, then reconnected. The cells give the time until the replica was
+complete after the link returned, on the x86_64 host and on the arm64 host:
+
+| | 15 s cut | 75 s cut |
+|---|---|---|
+| `repl-timeout 10` (valkeyduet) | both nodes had dropped the connection; 4383 ms and 347 ms, partial resync | the same; 304 ms and 948 ms, partial resync |
+| `repl-timeout 60` (Valkey's default) | neither node had noticed: the replica still called its link up; 655 ms and 183 ms over the old connection, no resync | both nodes had dropped the connection; 44606 ms and 4049 ms, partial resync |
+
+After the 15 s cut the setting did not decide how fast the pair healed. With
+10 s the replica has to reconnect, and the time that took differed between
+the hosts and, on the arm64 host, between runs: 4383 ms and 5374 ms in the two
+runs on the x86_64 host, 347 ms on the arm64 host, and 1623, 1497 and 43 ms in
+three earlier runs there
+([scenarios.md](scenarios.md#t05-link-cut-for-15-s-and-75-s)). With 60 s the
+old connection survived the 15 s cut and carried on by itself. After the 75 s
+cut the 60 s setting was the slower one in all six runs that are kept; on the
+x86_64 host it took 44606 ms and 44611 ms. Each case ran once per run, and the
+reasons were not isolated.
+
+What the setting changes reliably is what the nodes know. With 60 s the
+replica reported `master_link_status:up` through a 15 s cut while it received
+nothing; with 10 s it reported the link as down, which is what `promote` shows
+to the person deciding. `status` makes its own checks (a direct connection to
+the peer, and the canary with its own timeout), so it should not depend on
+this setting; it was only run during a cut with the 10 s setting.
+
+## How a node remembers its role
+
+Valkey itself keeps the role in its config file (`replicaof`) and changes it
+at run time with `REPLICAOF` or `FAILOVER`; the change is lost at the next
+restart unless the config file is rewritten. A container is always restarted
+with the arguments it was created with. A node that was created as primary,
+later became a replica, and then restarts must not come back as a primary.
+
+So the role lives in the data directory, in `/data/valkeyduet.conf`:
+
+- `up` writes it once, in a throwaway container, from `--role`. If the file
+  exists, `--role` is ignored and `up` says so.
+- The container's command (`start.sh`) keeps only the `replicaof` line of that
+  file and starts `valkey-server /data/valkeyduet.conf -`, with every other
+  setting arriving on standard input from `node.conf`. The settings cannot
+  drift from what `up` was given.
+- `switch`, `promote` and `rejoin` end with `CONFIG REWRITE`, which makes
+  Valkey write the new role into that file. Measured in t02: after a switch
+  both containers were restarted and the exchanged roles were still in place.
+- If the file is missing, the node does not start. A data directory without
+  it is either new (then `up` creates it) or was wiped, and a wiped primary
+  that starts is an empty primary whose replica copies the emptiness. Measured
+  in t07: the wiped primary's container did not come up, with "not starting" in its log, and
+  the replica kept its 1000 keys.
+
+`CONFIG REWRITE` writes all current settings, so between a role change and the
+next start the role file also holds the shared secret (see SECURITY.md).
+
+## status
+
+`status` reads `INFO` from both nodes and reports each node's role, whether
+the replica's link is up, and how many bytes the replica is behind (primary's
+`master_repl_offset` minus the replica's `slave_repl_offset`).
+
+It does not stop at what the two nodes say about the link. On the primary it
+sends a message (`PUBLISH` to a channel nobody listens to), which travels the
+replication stream like a write but leaves no key behind, and then calls
+`WAIT 1`. The time printed runs from just before the message until the replica
+has acknowledged it. On the replica, where it may not write, it reads the
+primary's current offset and waits until the local offset has reached it.
+
+`status` exits 0 only when there is one primary, one replica, the link is up
+and the canary arrived. Two primaries, no primary, an unreachable peer and a
+role change in progress are each named.
+
+## switch
+
+`switch` can be run on either node. It
+
+1. asks both nodes and refuses unless there is exactly one primary, one
+   replica following it with the link up, and the primary sees that replica
+   as online;
+2. checks that the address under which the primary knows the replica leads
+   back to the replica (it compares the replica's run id through that
+   address). If not, it stops and asks for `--announce`;
+3. sends `FAILOVER TO host port TIMEOUT ms` to the primary. Valkey then holds
+   writes, waits until the replica has everything, hands over, and turns the
+   old primary into a replica of the new one. If the replica has not caught up
+   within the timeout (`--timeout`, 10 s), Valkey gives up and nothing has
+   changed;
+4. runs `CONFIG REWRITE` on both nodes so that the roles survive a restart;
+5. waits for the old primary's link to the new primary.
+
+This is the only command that changes the other node.
+
+Measured in t02 with a client writing as fast as one connection allows: no
+acknowledged write was missing afterwards, the old primary continued with a
+partial resync, and the client's longest wait between two acknowledged writes
+was 131.3 to 675.8 ms in three loads with eight switches on the x86_64
+host and 475.5 to 996.3 ms on the arm64 host. On an idle pair four switches
+took 1, 1, 3, 1 ms and 3, 88, 4, 100 ms. The difference is the wait for
+the replica to report its position, which it does once a second (general
+knowledge about Valkey's replication; the cause was not isolated, and the
+tool does not shorten it). During the hold the client's write
+blocks; when the hold ends the old primary answers it with `READONLY`, and the
+client has to send it to the other node.
+
+valkeyduet does not move a virtual IP and does not tell clients where the
+primary is. Clients need both addresses and must retry on the other node when
+they get `READONLY`.
+
+## promote
+
+`promote` is for a primary that is gone. It prints how long the link has been
+down and the offset at which this replica stopped, says that writes after that
+offset are lost to the pair, and does nothing unless `--accept-data-loss` is
+given. Then it runs `REPLICAOF NO ONE` and `CONFIG REWRITE`.
+
+It refuses while the primary is reachable (`switch` is the lossless way),
+unless `--force`.
+
+It cannot stop the old primary from coming back. There is no fencing: if the
+old primary's server is restarted, it starts as a primary, with its data, and
+accepts writes (t04). Run `rejoin` there before applications can reach it, or
+keep it stopped until then.
+
+With `--require-replica` a promoted node has no replica and refuses writes
+(t06). `promote --solo` lifts that until the node's next restart.
+
+## rejoin
+
+`rejoin` runs on a node that should give up being a primary and follow the
+peer. Before it changes anything it shows what will be lost:
+
+- if both nodes share a history and the positions can be compared, how many
+  bytes of changes this node has that the peer never received;
+- a key by key comparison (the same as `verify`): how many keys exist only
+  here, how many differ, and their names up to `--limit`.
+
+Without `--yes` it stops there. With `--yes` it
+
+1. has Valkey write a snapshot (`BGSAVE`) and keeps it as
+   `/data/valkeyduet-backup/before-rejoin-<time>.rdb`. With
+   `--persistence none` the file is moved rather than copied, because a node
+   without persistence still loads a `dump.rdb` it finds at start (t07);
+2. runs `REPLICAOF peer` and `CONFIG REWRITE`;
+3. waits for the link and reports whether the peer sent everything (full
+   resync) or only the difference.
+
+Measured in t04: in all three cases (old primary killed and restarted; link
+cut with no write on the old primary; link cut with 20 writes on it) the
+rejoin was a full resync. The snapshot loaded in a scratch server and
+contained the discarded keys. Nothing merges the snapshot back; that is a
+decision about your data. To look inside, load the file in a scratch server,
+as the scenario does.
+
+## verify
+
+For every database that has keys, both nodes run the same read-only script
+(`EVAL_RO`) in steps of 1000 keys: one `SCAN` step, and for each key a SHA-1
+over its type, its content and its absolute expiry time. Strings are hashed as
+they are; hashes and sets are sorted first; lists, sorted sets and streams are
+hashed in their own order. Key names come back hex encoded, so a name with any
+byte in it survives the trip. The two lists are compared on the node where
+`verify` runs: keys only here, keys only on the peer, keys that differ (and
+whether the type differs).
+
+The two nodes are not frozen while this runs. A write that is on its way shows
+up as a difference; `--wait N` repeats the comparison until it is clean.
+
+`verify` only reports. A replica that differs from its primary is repaired by
+copying everything again: stop it, empty its data directory, `up`.
+
+Not compared: stream consumer groups, and the remaining time of individual
+hash fields that have their own expiry.
+
+## The two write-safety settings
+
+Replication is asynchronous in both. What differs is what the primary does
+when it has no replica.
+
+| | default | `--require-replica` |
+|---|---|---|
+| Replica stopped or killed | primary keeps accepting writes | first write refused 143 ms after the stop and 23 ms after a kill on the x86_64 host, 105 ms and 35 ms on the arm64 host |
+| Link cut, replica alive | primary keeps accepting (t06: 4125 and 3078 writes in 22 s, none refused) | writes accepted for about 10 s more (`min-replicas-max-lag`), then refused: first refusal 10520 ms and 9432 ms after the cut |
+| Primary dies after the link broke | every write acknowledged after the break is lost (t03, killed 2 s after the break: 417 of 976 acknowledged writes, and 286 of 654) | the writes of those first seconds are lost (t03, killed 15 s after the break: 2019 writes, and 1482), later ones were refused |
+| Replica promoted while alone | accepts writes | refuses writes until `promote --solo` |
+| Error the client sees | none | `NOREPLICAS Not enough good replicas to write.` |
+
+`--require-replica` trades availability for a bound on how much can be lost:
+with it, one node being down stops writes on the pair. It is not synchronous
+replication. A client that needs to know that one particular write reached the
+replica calls `WAIT 1 <ms>` after it and treats 0 as "not confirmed" (t03: no
+write confirmed this way was lost on either host; one client then wrote
+6528 to 6701 writes per second instead of 14666 to 15004 on the x86_64 host, and
+683 to 809 instead of 1480 to 1666 on the arm64 host).
+
+In this document "the x86_64 host" and "the arm64 host" are the two test
+hosts described in [scenarios.md](scenarios.md#test-hosts); the numbers come
+from the two release runs listed there.
+
+## What valkeyduet does not do
+
+- No automatic failover, no fencing, no virtual IP, no client redirection.
+- No TLS between the nodes (see SECURITY.md).
+- No repair of single keys. `verify` reports; a replica is rebuilt by copying.
+- No merge of a discarded primary's data. `rejoin` keeps a snapshot.
+- No Sentinel or Cluster mode, no more than two nodes.

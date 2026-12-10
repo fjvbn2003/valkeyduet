@@ -1,0 +1,48 @@
+valkeyduet offline check: Docker version 29.7.2, build a7dcaa6, image docker.io/valkey/valkey:9.2, 2026-12-10T18:54:15Z
+# tool: valkeyduet 0.1.0, python 3.9.6, bash 3.2.57(1)-release
+# host: Darwin 25.5.0 arm64, macOS 26.5.2, 10 CPUs, 68719476736 B memory
+# runtime: docker client 29.7.2, engine 29.7.2 linux/arm64, Docker Desktop, kernel 7.0.12-linuxkit, 10 CPUs, 8319504384 B memory
+# other containers running on this runtime when the run started: 9
+# image before: id sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91, names: valkey/valkey:9.2 valkey/valkey:9.2.2 
+== bundle
+  | saved docker.io/valkey/valkey:9.2 to .work/valkeyduet-image.tar
+  | image id   sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91
+  | platform   linux/arm64
+  | digest     valkey/valkey@sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91
+  | file       50994176 bytes, sha256 8092f1686b52039265eb3541a300a370f6a3bbf89f34a4fc9ceec91166f04c16
+  | checksum   .work/valkeyduet-image.tar.sha256
+  | Copy both files and bin/valkeyduet to the other host, then run there: valkeyduet load valkeyduet-image.tar
+  ok    bundle wrote the file in 2106 ms
+== the image is removed from this host
+  ok    neither the name nor the id is known to the runtime any more
+  | valkeyduet 0.1.0
+  | python     3.9.6
+  | runtime    Docker version 29.7.2, build a7dcaa6
+  | container  vd-none: not found
+  | image      docker.io/valkey/valkey:9.2: not on this host
+== load
+  | checksum   ok (sha256 8092f1686b52039265eb3541a300a370f6a3bbf89f34a4fc9ceec91166f04c16)
+  | Loaded image: valkey/valkey:9.2
+  | image      docker.io/valkey/valkey:9.2
+  | image id   sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91
+  | platform   linux/arm64
+  | digest     valkey/valkey@sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91
+  ok    load brought the image back in 2638 ms; its id is the one that was saved
+== a pair started from the loaded image
+  ok    two nodes started (primary in 2255 ms, replica in 2110 ms)
+# image: docker.io/valkey/valkey:9.2, id sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91, linux/arm64, digest valkey/valkey@sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91
+# server: A Valkey 9.2.2, B Valkey 9.2.2, build 7e63fd2e387ca13, as the container sees its system: Linux 7.0.12-linuxkit aarch64
+  ok    status says HEALTHY
+  ok    verify: IDENTICAL: 1000 keys
+  ok    switch works
+  | valkeyduet 0.1.0
+  | python     3.9.6
+  | runtime    Docker version 29.7.2, build a7dcaa6
+  | container  vd-a
+  | image      docker.io/valkey/valkey:9.2
+  | image id   sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91
+  | platform   linux/arm64
+  | digest     valkey/valkey@sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91
+  | server     Valkey 9.2.2
+== result: 7 ok, 0 failed
+# exit 0, wall time 17 s
