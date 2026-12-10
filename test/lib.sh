@@ -69,8 +69,8 @@ fill() { q "$1" eval "for i = 1, tonumber(ARGV[1]) do redis.call('SET', ARGV[2] 
 
 # same_offset [SECONDS]: wait until both nodes report the same replication offset
 same_offset() {
-  local i n=$(( ${1:-30} * 5 ))
-  for i in $(seq $n); do
+  local n=$(( ${1:-30} * 5 ))
+  for _ in $(seq $n); do
     [ -n "$(inf a master_repl_offset)" ] && [ "$(inf a master_repl_offset)" = "$(inf b master_repl_offset)" ] && return 0
     sleep 0.2
   done
