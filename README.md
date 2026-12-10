@@ -61,8 +61,10 @@ valkeyduet is one Python file (standard library only) that
 Status: experimental (0.1.0; [changelog](CHANGELOG.md)). Measured with Valkey
 9.2.2 on two hosts, each time with the two nodes as containers on one
 machine: rootless Podman 5.8.2 on Rocky Linux 9.8 (x86_64), and Docker 29.7.2
-on macOS (arm64, Docker Desktop). The exact versions, image digests and logs
-are under [Tested with](#tested-with). It has not been measured between two
+on macOS (arm64, Docker Desktop). The scenarios also run in this repository's
+CI, on a GitHub-hosted Ubuntu runner with Docker and with rootless Podman.
+The exact versions, image digests and logs are under
+[Tested with](#tested-with). It has not been measured between two
 real servers ([what was measured and what was not](docs/scenarios.md);
 [what a two-server test needs](docs/two-host-test.md)). Released under the
 [MIT No Attribution](LICENSE) license.
@@ -423,6 +425,10 @@ the test itself.
 | 2026-12-10T18:53:07Z | the same | the same | the same | `test/hostdir.sh` | 9 ok, 0 failed | [hostdir](test/results/0.1.0-arm64-docker-hostdir.log) |
 | 2026-12-10T18:53:30Z | the same | the same | the same | `test/walkthrough.sh` | completed | [walkthrough](test/results/0.1.0-arm64-docker-walkthrough.log) |
 | 2026-12-10T18:54:15Z | the same | the same | the same | `test/offline.sh` | 7 ok, 0 failed | [offline](test/results/0.1.0-arm64-docker-offline.log) |
+| 2026-12-10T19:37:39Z | CI, GitHub-hosted runner `ubuntu-24.04`: Linux 7.0.0-1020-azure x86_64, Ubuntu 24.04.5 LTS, 2 CPUs | Docker, engine 28.0.4 | server 9.2.2; the same tag, id `sha256:80a99d0da7e6…`, linux/amd64 | `test/scenarios.sh`, t01 to t12 (systemd half of t11 skipped) | 87 ok, 0 failed, 806 s | [scenarios](test/results/0.1.0-ci-ubuntu-docker-scenarios.log) |
+| 2026-12-10T19:51:07Z | the same | the same | the same | `test/hostdir.sh` | 9 ok, 0 failed | [hostdir](test/results/0.1.0-ci-ubuntu-docker-hostdir.log) |
+| 2026-12-10T19:37:38Z | CI, a runner of the same image: Linux 7.0.0-1020-azure x86_64, Ubuntu 24.04.5 LTS, 2 CPUs | Podman 4.9.3, rootless | server 9.2.2; the same tag, id `sha256:80a99d0da7e6…`, linux/amd64 | `test/scenarios.sh`, t01 to t12 | 92 ok, 0 failed, 800 s | [scenarios](test/results/0.1.0-ci-ubuntu-podman-scenarios.log) |
+| 2026-12-10T19:51:04Z | the same | the same | the same | `test/hostdir.sh` | 9 ok, 0 failed | [hostdir](test/results/0.1.0-ci-ubuntu-podman-hostdir.log) |
 
 On both hosts the pull of that tag resolved to the same index digest,
 `sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91`
@@ -430,6 +436,13 @@ On both hosts the pull of that tag resolved to the same index digest,
 digests are in the log headers, and
 [test/results/README.md](test/results/README.md) lists every kept log,
 including the earlier runs.
+
+The four CI lines are one run of the workflow in `.github/workflows/ci.yml`
+on runner image `ubuntu-24.04`, version 20261129.29.1. The headers of its logs list
+the same index digest. The lint job of that run checked the test scripts
+with ShellCheck at level `warning` and reported nothing
+([notes](test/results/0.1.0-ci-ubuntu-notes.txt)); the job does not print
+ShellCheck's version.
 
 To see what a node of yours runs:
 
@@ -478,11 +491,11 @@ tests; compare image ids, not digests, between a pulled and a loaded image.)
   file was carried between the two processor types. Loading a file made by
   Docker into Podman, or the other way round, was not measured either.
 - **Not measured:** two real servers with a real network between them; a
-  reboot or power loss of a host; Docker on Linux, Podman on macOS, Quadlet
-  on arm64; Valkey versions other than 9.2.2, and Redis; data sets larger
+  reboot or power loss of a host; Podman on macOS, Quadlet on arm64; Docker
+  on Linux outside CI (in CI the checks passed, and no time in this document
+  comes from there); Valkey versions other than 9.2.2, and Redis; data sets larger
   than 200001 small keys (35.44M of memory, as Valkey reports it); a backlog overrun other than the 1mb case; TLS;
-  clock differences between the nodes; the CI workflow in this repository,
-  which has never run, and `shellcheck` on the test scripts.
+  clock differences between the nodes.
 
 ## Development
 
@@ -495,7 +508,10 @@ make clean                  # remove what an interrupted run left behind
 
 The other checks are run directly: `test/hostdir.sh`, `test/walkthrough.sh`,
 and `test/offline.sh`, which removes the Valkey image from the machine and
-loads it back from a file. [CONTRIBUTING.md](CONTRIBUTING.md) has the rules.
+loads it back from a file. CI runs `make lint STRICT=1` (with ShellCheck),
+`test/scenarios.sh` and `test/hostdir.sh` on every pull request, the two
+scripts once with Docker and once with Podman.
+[CONTRIBUTING.md](CONTRIBUTING.md) has the rules.
 
 ## Related
 

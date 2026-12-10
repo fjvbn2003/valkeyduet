@@ -31,6 +31,7 @@ echo "$out" | sed "s#$WORK#.work#g; s/^/  | /"
 [ $rc = 0 ] && [ -s "$F" ] && ok "bundle wrote the file in $t ms" || { bad "bundle (rc=$rc)"; echo "== result: $PASS ok, $FAIL failed"; exit 1; }
 
 echo "== the image is removed from this host"
+# NAMES is a list of image names, one argument each.
 # shellcheck disable=SC2086
 $CT rmi $NAMES >/dev/null 2>&1
 if $CT image inspect "$IMG" >/dev/null 2>&1 || $CT image inspect "sha256:$ID" >/dev/null 2>&1; then

@@ -19,6 +19,8 @@ IP_B=10.94.0.12
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 WORK=${VALKEYDUET_TEST_DIR:-$ROOT/.work}
 V="python3 $ROOT/bin/valkeyduet"
+# P is for the scripts that source this file; nothing below uses it.
+# shellcheck disable=SC2034
 P="python3 $ROOT/test/probe.py"
 UP_EXTRA=${VALKEYDUET_UP_EXTRA:-}
 export VALKEYDUET_RUNTIME VALKEYDUET_IMAGE=$IMG
@@ -41,7 +43,8 @@ node_opts() { # the options that describe node a|b on the rig
   if [ "$CT" = docker ]; then link="name=vd-link,ip=$ip"; else link="vd-link:ip=$ip"; fi
   echo "--name vd-$n --peer $pip --announce $ip --secret-file $WORK/secret --conf $WORK/conf-$n --data vd-$n-data --network vd-lan-$n --network $link --publish 127.0.0.1:$port:6379 $UP_EXTRA"
 }
-# node_up a|b primary|replica [more options]: the real `valkeyduet up`
+# node_up a|b primary|replica [more options]: the real `valkeyduet up`.
+# node_opts prints a list of options, which has to be split into words here.
 # shellcheck disable=SC2046
 node_up() { local n=$1 r=$2; shift 2; $V up --role "$r" $(node_opts "$n") "$@"; }
 Va() { local c=$1; shift; $V "$c" --name vd-a "$@"; }
@@ -66,8 +69,8 @@ fill() { q "$1" eval "for i = 1, tonumber(ARGV[1]) do redis.call('SET', ARGV[2] 
 
 # same_offset [SECONDS]: wait until both nodes report the same replication offset
 same_offset() {
-  local i n=$(( ${1:-30} * 5 ))
-  for i in $(seq $n); do
+  local n=$(( ${1:-30} * 5 ))
+  for _ in $(seq $n); do
     [ -n "$(inf a master_repl_offset)" ] && [ "$(inf a master_repl_offset)" = "$(inf b master_repl_offset)" ] && return 0
     sleep 0.2
   done
@@ -75,8 +78,7 @@ same_offset() {
 }
 
 wait_healthy() {
-  local i
-  for i in $(seq 60); do
+  for _ in $(seq 60); do
     Va status >/dev/null 2>&1 && Vb status >/dev/null 2>&1 && return 0
     sleep 0.5
   done
@@ -92,8 +94,13 @@ rig_up() {
   $CT network create vd-lan-a >/dev/null || return 1
   $CT network create vd-lan-b >/dev/null || return 1
   [ -s "$WORK/secret" ] || (umask 077; $V secret > "$WORK/secret")
-  t0=$(ms); node_up a primary > "$WORK/up-a.out" 2>&1 || { cat "$WORK/up-a.out" >&2; return 1; }; T_UP_A=$(( $(ms) - t0 ))
-  t0=$(ms); node_up b replica > "$WORK/up-b.out" 2>&1 || { cat "$WORK/up-b.out" >&2; return 1; }; T_UP_B=$(( $(ms) - t0 ))
+  t0=$(ms); node_up a primary > "$WORK/up-a.out" 2>&1 || { cat "$WORK/up-a.out" >&2; return 1; }
+  # T_UP_A and T_UP_B are results for the scripts that source this file; nothing here reads them.
+  # shellcheck disable=SC2034
+  T_UP_A=$(( $(ms) - t0 ))
+  t0=$(ms); node_up b replica > "$WORK/up-b.out" 2>&1 || { cat "$WORK/up-b.out" >&2; return 1; }
+  # shellcheck disable=SC2034
+  T_UP_B=$(( $(ms) - t0 ))
   wait_healthy
 }
 

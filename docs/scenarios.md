@@ -33,6 +33,16 @@ started 2026-12-10T18:53:13Z): 92 ok, 0 failed, 869 s.
 On both hosts the pull of `docker.io/valkey/valkey:9.2` resolved to the index
 digest `sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91`.
 
+`test/scenarios.sh` and `test/hostdir.sh` also run in this repository's CI, on
+a GitHub-hosted `ubuntu-24.04` runner (Linux 7.0.0-1020-azure x86_64, Ubuntu 24.04.5 LTS, 2 CPUs), once
+with Docker (engine 28.0.4) and once with rootless Podman (4.9.3). The run kept
+in `test/results/`: with Docker 87 ok, 0 failed in 806 s, the systemd
+half of t11 skipped
+([log](../test/results/0.1.0-ci-ubuntu-docker-scenarios.log), started
+2026-12-10T19:37:39Z); with Podman 92 ok, 0 failed in 800 s
+([log](../test/results/0.1.0-ci-ubuntu-podman-scenarios.log), started
+2026-12-10T19:37:38Z). No number below is taken from those two logs.
+
 The two nodes are containers on one host, `vd-a` and `vd-b`. Each has its own
 network, and a third network (`10.94.0.0/24`) stands in for the wire between
 two servers. The partition takes both nodes off that network. So the times
@@ -67,7 +77,8 @@ loaded: 75.67MB and 62.89MB for the two containers on x86_64
   and the loss counts of t03 belong to one machine
   ([what such a test needs](two-host-test.md)).
 - A reboot or power loss of a host. The scenarios stop or kill containers.
-- Docker on Linux, Podman on macOS, and the Quadlet unit on arm64.
+- Podman on macOS, and the Quadlet unit on arm64. Docker on Linux ran only in
+  CI: the checks passed there, and no time on this page comes from it.
 - Valkey versions other than 9.2.2, and Redis.
 - Data sets larger than 200001 small keys (35.44M of memory, as Valkey
   reports it), and values larger than
@@ -77,8 +88,6 @@ loaded: 75.67MB and 62.89MB for the two containers on x86_64
 - More than one client, and clients other than the test's own.
 - A `bundle` file made by one runtime and loaded by the other, or made on one
   processor type and loaded on the other.
-- The CI workflow in `.github/workflows/ci.yml`. It has never run. Nor has
-  `shellcheck` been run on the test scripts: neither test host has it.
 - Sentinel and Valkey Cluster. What the README says about them is general
   knowledge.
 

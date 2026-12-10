@@ -3,7 +3,7 @@
 # Usage: test/scenarios.sh [t01 t02 ...]   (default: all)
 # Every scenario builds its own pair, so any of them can be run alone and in any order.
 set -u
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 2
 . test/lib.sh
 
 # fresh [options for `valkeyduet up`]: a new pair, A primary and B replica
@@ -376,6 +376,8 @@ print(oct(os.stat(d).st_mode & 0o777), " ".join(sorted(set(oct(os.stat(os.path.j
 t11() { echo "== t11 Quadlet unit"
   local d=$HOME/.config/containers/systemd out
   fresh || return
+  # node_opts prints a list of options, which has to be split into words.
+  # shellcheck disable=SC2046
   out=$($V quadlet --role replica $(node_opts b) --dry-run)
   echo "$out" | grep -q "^Exec=sh /etc/valkeyduet/start.sh" && echo "$out" | grep -q "^Restart=always" && echo "$out" | grep -q "^Volume=vd-b-data:/data" \
     && ok "quadlet --dry-run prints a unit with the same command and volumes as \`up\`" || bad "quadlet --dry-run"
@@ -383,6 +385,7 @@ t11() { echo "== t11 Quadlet unit"
     echo "  skipped: running the unit needs Podman and a systemd user session (this host: $CT, $(uname -s))"; return 0
   fi
   $CT rm -f vd-b >/dev/null
+  # the same list of options, split into words
   # shellcheck disable=SC2046
   $V quadlet --role replica $(node_opts b) --out "$d" >/dev/null
   systemctl --user daemon-reload

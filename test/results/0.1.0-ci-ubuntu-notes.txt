@@ -1,0 +1,28 @@
+# What the jobs of one GitHub Actions run printed around the test scripts.
+# The headings (##) were added afterwards. The time the runner puts before
+# every line was removed.
+
+## lint
+Image: ubuntu-24.04
+Version: 20261129.29.1
+python3 -m py_compile bin/valkeyduet test/probe.py
+bash -n test/hostdir.sh
+bash -n test/lib.sh
+bash -n test/offline.sh
+bash -n test/scenarios.sh
+bash -n test/walkthrough.sh
+shellcheck -S warning test/hostdir.sh test/lib.sh test/offline.sh test/scenarios.sh test/walkthrough.sh
+
+## scenarios (docker)
+Image: ubuntu-24.04
+Version: 20261129.29.1
+Python 3.12.3
+Docker version 28.0.4, build b8034c0
+valkeyduet 0.1.0
+
+## scenarios (podman)
+Image: ubuntu-24.04
+Version: 20261129.29.1
+Python 3.12.3
+podman version 4.9.3
+valkeyduet 0.1.0

@@ -1,0 +1,33 @@
+valkeyduet host-directory check: podman version 4.9.3, image docker.io/valkey/valkey:9.2, 2026-12-10T19:51:04Z
+# tool: valkeyduet 0.1.0, python 3.12.3, bash 5.2.21(1)-release
+# host: Linux 7.0.0-1020-azure x86_64, Ubuntu 24.04.5 LTS, 2 CPUs, 8317911040 B memory
+# runtime: podman version 4.9.3, rootless true, crun, network netavark, storage overlay
+# other containers running on this runtime when the run started: 0
+# SELinux: no getenforce here
+# image: docker.io/valkey/valkey:9.2, id sha256:80a99d0da7e6849533d851751302285eac5204ba06c24db3a3763e01eb4336aa, linux/amd64, digest docker.io/valkey/valkey@sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91 docker.io/valkey/valkey@sha256:818fea220fdbaccee35349beeaa36d8def5b6183a43cac431c34b9386e14caeb docker.io/valkey/valkey@sha256:b47b071e96e2790da9f446a346cc61f8d8e743d24a43e55bf77186cf847e915f
+# server: A Valkey 9.2.2, B Valkey 9.2.2, build e1fde3e9bfd988f7, as the container sees its system: Linux 7.0.0-1020-azure x86_64
+== node B on a host directory
+  the data mount as `up` passes it to the runtime: -v .work/data-b:/data:Z
+  | node up as replica of 10.94.0.11:6379 in 1421 ms (10000 keys)
+  ok    up with --data as a host directory started the replica and it copied the 10000 keys
+  ok    status HEALTHY on both nodes
+  ok    verify says IDENTICAL
+  the directory on the host: owner 166534:1001, mode 755, SELinux context ?
+none; 2 entries visible to the user who started it
+  inside the container: appendonlydir valkeyduet.conf (owner of /data: valkey, mode 755)
+== the container is removed and created again on the same directory
+  | node up as replica of 10.94.0.11:6379 in 2414 ms (10100 keys)
+  ok    up found the role and the data in the directory: B is a replica again and has its old keys and the 100 written meanwhile (full resync)
+  ok    verify says IDENTICAL
+== a role change is remembered in the directory
+  | switched in 121 ms: the peer is now the primary (it was 0 bytes behind when the switch began)
+  | the old primary follows it again after 122 ms (partial resync)
+  ok    switch: the host-directory node is the primary
+  ok    a write on the host-directory node reaches A
+  | NOTE: this data directory already had a role. The node started as a primary, not as --role replica.
+  |       --role counts on the first start only; later the role changes with switch, promote and rejoin.
+  | node up as primary in 608 ms (existing data, 10101 keys)
+  ok    container removed and created again with --role replica: the directory says primary, and it is the primary, with all 10101 keys
+  ok    verify says IDENTICAL
+== result: 9 ok, 0 failed
+# the host directory was removed
