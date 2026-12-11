@@ -504,7 +504,16 @@ make clean                  # 중간에 멈춘 실행이 남긴 것을 지웁니
 
 ## 관련 프로젝트
 
-[pgduet](https://github.com/fjvbn2003/pgduet) 은 PostgreSQL,
-[mariaduet](https://github.com/fjvbn2003/mariaduet) 은 MariaDB 에서 같은 일을
-합니다. 그 둘은 두 노드가 모두 쓰기를 받습니다. Valkey 는 그럴 수 없어서,
+듀엣 시리즈는 Podman 이나 Docker 만 있는 온프레미스 서버 두 대를 위한 도구 모음이고,
+서비스마다 작은 도구가 하나씩 있습니다. 세 번째 노드, 공유 스토리지, Kubernetes 가 필요
+없으며, 자동으로 절체되는 것은 없습니다.
+
+| 도구 | 서비스 | 두 노드의 동작 방식 |
+|:---|:---|:---|
+| [pgduet](https://github.com/fjvbn2003/pgduet) | PostgreSQL 16 | 두 노드가 모두 쓰기를 받고, 논리 복제로 서로를 따라갑니다 |
+| [mariaduet](https://github.com/fjvbn2003/mariaduet) | MariaDB 11.8 | 두 노드가 모두 쓰기를 받고, GTID 복제로 서로를 따라갑니다 |
+| [weedduet](https://github.com/fjvbn2003/weedduet) | SeaweedFS 3.85 | 독립된 클러스터 둘을 `filer.sync` 로 잇습니다 |
+| **valkeyduet** (이 저장소) | Valkey 9.2 | primary 하나와 replica 하나를 두고, 전환·승격·재합류를 손으로 합니다 |
+
+pgduet 과 mariaduet 은 두 노드가 모두 쓰기를 받습니다. Valkey 는 그럴 수 없어서,
 valkeyduet 은 primary 를 하나만 두고 그것을 바꾸는 일을 한 줄짜리로 만듭니다.
