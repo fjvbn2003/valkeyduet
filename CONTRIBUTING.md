@@ -25,13 +25,35 @@ make lint unit
 
 ### Small live test
 
-Use a clean test account and a separate host. Integration scripts can
-create and remove containers, networks, volumes or local fixtures with
-reserved names. Keep production credentials and data off this host.
+Use a disposable account and host with Python 3.9+, Make and a local
+container engine. Keep production data and credentials off the host.
+Run one suite at a time because the ports and subnets are shared.
 
 ```sh
 test/scenarios.sh t01
 ```
+
+### Cleaning up after a test
+
+Each local run prints a random ID. It uses the ID for container and network
+names, volumes and a private directory under `.work/`. Set `VALKEYDUET_TEST_DIR`
+to choose a different parent. Use a checkout and a test path without spaces
+or shell metacharacters. The test root may contain unrelated files.
+
+The exit handler removes the test resources by default. `KEEP=1` retains
+the scratch directory and any resources the scenario left running.
+An interrupted run can contain credentials. Never upload its directory.
+After the shell exits, use the same account, runtime context and test root.
+
+```sh
+make clean                 # list test IDs without deleting anything
+make clean RUN="$run_id"   # set run_id to the exact ID you inspected
+```
+
+Cleanup checks the owner record, directory identity and original process.
+It refuses an active run or a changed directory. If an old run predates
+the IDs, inspect its resources manually. Review any test systemd units
+left after an abrupt stop before cleaning up.
 
 ## Safety and review
 
@@ -62,15 +84,12 @@ Include the output of `valkeyduet version` from both nodes.
   test/hostdir.sh                                  # data in a host directory
   ```
 
-  They start two Valkey containers on the local machine, named `vd-a` and
-  `vd-b`, with three `vd-` networks, and remove only those. `make clean`
-  removes what an interrupted run left behind. The scenarios took 13 to 15
-  minutes on the two hosts they were measured on
-  ([test/results](test/results/README.md)).
-- `test/offline.sh` is different: it removes the Valkey image from the machine
-  and loads it back from a file made by `valkeyduet bundle`. Run it when you
-  change `bundle` or `load`, on a machine where losing the image for a moment
-  is acceptable.
+  They start two Valkey containers and three local networks.
+  The scenarios took 13 to 15 minutes on the two hosts in
+  [the original test results](test/results/README.md).
+- `test/offline.sh` removes a temporary tag, loads the tag from the
+  archive and starts a pair from it. The source image stays cached.
+  A cold-host install still needs a separate, empty test machine.
 - A run prints the versions it measured at its top. When a result goes into
   the documentation, the log goes into `test/results/` with a line in its
   `README.md`. Logs must not contain a host name, a user name, a host address

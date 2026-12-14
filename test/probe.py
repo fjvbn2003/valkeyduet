@@ -17,6 +17,7 @@ valkey-cli inside the node's container.
 import argparse
 import json
 import os
+import re
 import statistics
 import subprocess
 import sys
@@ -31,7 +32,10 @@ class S:
 
     def __init__(self, node):
         self.node = node
-        self.p = subprocess.Popen([CT, "exec", "-i", "vd-" + node, "sh", "/etc/valkeyduet/cli.sh", "local"],
+        run = os.environ.get("VALKEYDUET_TEST_RUN", "")
+        if not re.fullmatch(r"vd-[a-f0-9]{24}", run) or node not in ("a", "b"):
+            sys.exit("Run the probe through test/lib.sh using the current test pair.")
+        self.p = subprocess.Popen([CT, "exec", "-i", run + "-" + node, "sh", "/etc/valkeyduet/cli.sh", "local"],
                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
 
     def send(self, text):

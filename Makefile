@@ -3,7 +3,7 @@
 #   make lint               syntax of the tool and the scripts; shellcheck if it is installed
 #   make test               all failure scenarios (two Valkey containers on this machine)
 #   make test T="t01 t02"   only these scenarios
-#   make clean              remove what an interrupted test run left behind
+#   make clean              list retained runs, then use make clean RUN=<run-id>
 #
 # The runtime is Podman, or Docker where there is no Podman; VALKEYDUET_RUNTIME=docker forces Docker.
 
@@ -25,11 +25,10 @@ lint:
 
 unit:
 	python3 test/test_operations.py
+	python3 test/test_sandbox.py
 
 test: unit
 	test/scenarios.sh $(T)
 
-# Only the rig's own containers (vd-a, vd-b and its helpers), volumes, networks and work directory.
 clean:
-	@. test/lib.sh && rig_clean && echo "removed the test containers, volumes and networks"
-	rm -rf .work bin/__pycache__ test/__pycache__
+	python3 test/sandbox.py clean

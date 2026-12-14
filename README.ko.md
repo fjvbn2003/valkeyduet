@@ -4,7 +4,7 @@
 
 [English](README.md) · [빠른 시작](#빠른-시작) · [모니터링과 복구](docs/operations.ko.md) · [통신 단절 실험](https://github.com/fjvbn2003/duet-lab/blob/main/README.ko.md) · [두 VM 시험 결과](test/results/operations.md)
 
-[데모 열기](https://fjvbn2003.github.io/duet-lab/) · [기여 안내](CONTRIBUTING.ko.md) · [브랜치 전략](BRANCHING.md#한국어)
+[데모 열기](https://fjvbn2003.github.io/duet-lab/?engine=valkey&lang=ko) · [12개 도구 비교](https://fjvbn2003.github.io/duet-lab/tools.html?tool=valkeyduet&lang=ko) · [기여 안내](CONTRIBUTING.ko.md) · [브랜치 전략](BRANCHING.md#한국어)
 
 **Valkey 서버 두 대에서 언제 쓰기 역할을 넘길지 직접 결정합니다.**
 정기 점검에는 `switch`를 사용하고, 장애 시에는 수동 승격 전에 데이터 유실 위험을
@@ -29,7 +29,8 @@ Sentinel이나 세 번째 투표 노드가 없고 자동으로 승격하지 않�
 >   primary 를 죽였을 때는 두 호스트 모두 8번의 실행에서 없어진 확인 응답
 >   쓰기가 없었습니다(확인 응답 557902건, 67114건). [VM 두 대 시험](docs/two-host-test.md)에서도
 >   정상 연결 중 primary를 여섯 번 중지했을 때 확인 응답을 받은 키가 모두 남았습니다.
->   다른 네트워크와 부하에서는 유실될 수 있습니다.
+>   그러나 [추가 실험](test/results/acknowledgements.md)에서 100 kB 값을 50개씩
+>   묶어 전송했을 때는 연결이 유지된 상태에서도 **3,100건 중 9건이 복제본에 없었습니다**.
 > - **`promote` 뒤에 돌아온 옛 primary 는 여전히 primary 로 동작합니다.** 막아
 >   주는 격리(fencing)가 없습니다. `rejoin` 은 그 노드를 replica 로 바꾸면서 그
 >   노드에만 있던 것을 버립니다. 스냅샷은 남기지만 다시 합쳐 주지는 않습니다.
@@ -341,8 +342,8 @@ primary 가 어떻게 하느냐입니다. 숫자는 모두 두 릴리스 실행�
 죽이는 경우, 기본값에서 15초 간격인 경우.
 
 `--require-replica` 는 `min-replicas-to-write 1` 과 `min-replicas-max-lag 10` 을
-설정합니다. 손실에 상한(마지막 10초쯤)을 두는 대신 가용성을 내줍니다. 한 노드가
-죽으면 남은 노드가 `NOREPLICAS Not enough good replicas to write.` 로 쓰기를
+설정합니다. 최근 통신 여부를 검사하므로 최대 손실량을 보장할 수 없습니다. 한 노드가
+죽으면 남은 노드는 설정한 기준을 넘긴 뒤 `NOREPLICAS Not enough good replicas to write.` 로 쓰기를
 거부하고, `promote` 뒤에도 `promote --solo` 를 실행할 때까지 거부합니다.
 
 특정 쓰기 한 건이 replica 에 닿았는지 알아야 하는 클라이언트는 그 쓰기 뒤에
@@ -355,7 +356,8 @@ primary 가 어떻게 하느냐입니다. 숫자는 모두 두 릴리스 실행�
 회선이 멀쩡할 때의 결과는 한 대짜리 시험 장치가 보여 줄 수 있는 값입니다.
 replica가 1 ms도 안 되는 거리에 있기 때문입니다. [VM 두 대 시험](docs/two-host-test.md)에서도
 연결이 정상일 때 여섯 차례 강제 종료 후 확인한 키는 모두 남았습니다.
-지연이 길거나 통신이 끊기면 결과가 달라질 수 있습니다.
+[100 kB 실험](test/results/acknowledgements.md)에서는 정상 연결 중에도 키가
+누락됐습니다. 클라이언트의 응답 기록을 별도로 보관하세요.
 
 ## 영속성
 
@@ -510,12 +512,12 @@ server     Valkey 9.2.2
 make lint                   # 도구와 스크립트의 문법. shellcheck 가 있으면 그것도
 make test                   # 모든 시나리오. 두 시험 호스트에서 13~15분
 make test T="t01 t02"       # 일부만
-make clean                  # 중간에 멈춘 실행이 남긴 것을 지웁니다
+make clean                  # 목록에서 ID를 확인한 후 make clean RUN=<실행-ID> 사용
 ```
 
 나머지 검사는 직접 실행합니다. `test/hostdir.sh`, `test/walkthrough.sh`, 그리고
-이 장비에서 Valkey 이미지를 지웠다가 파일에서 다시 올리는 `test/offline.sh`
-입니다. CI 는 pull request 마다 `make lint STRICT=1`(ShellCheck 포함),
+테스트 전용 태그를 지웠다가 파일에서 복원하는 `test/offline.sh`입니다.
+기존 Valkey 이미지와 태그는 보존합니다. CI 는 pull request 마다 `make lint STRICT=1`(ShellCheck 포함),
 `test/scenarios.sh`, `test/hostdir.sh` 를 돌리고, 두 스크립트는 Docker 와 Podman
 으로 한 번씩 돕니다. 규칙은 [CONTRIBUTING.md](CONTRIBUTING.md) 에 있습니다.
 

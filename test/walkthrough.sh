@@ -28,9 +28,9 @@ note() { echo; echo "## $*"; }
 echo "valkeyduet walkthrough: $($CT --version), image $IMG, $(date -u +%FT%TZ)"
 env_header
 rig_down; mkdir -p "$WORK"
-$CT network create --subnet $LINK_SUBNET vd-link >/dev/null
-$CT network create vd-lan-a >/dev/null
-$CT network create vd-lan-b >/dev/null
+$CT network create --subnet $LINK_SUBNET ${RIG}-link >/dev/null || exit 2
+$CT network create ${RIG}-lan-a >/dev/null || exit 2
+$CT network create ${RIG}-lan-b >/dev/null || exit 2
 
 note "0. the image as a file, for servers that cannot pull"
 rm -f "$WORK/valkeyduet-image.tar" "$WORK/valkeyduet-image.tar.sha256"
@@ -67,18 +67,18 @@ run 1 switch
 run 1 status
 run 1 cli set greeting again
 run 2 cli set greeting from-server-2
-echo "[server 1]\$ $CT restart valkeyduet    # the maintenance"; $CT restart -t 20 vd-a >/dev/null; wait_healthy
+echo "[server 1]\$ $CT restart valkeyduet    # the maintenance"; $CT restart -t 20 ${RIG}-a >/dev/null; wait_healthy
 run 1 status
 
 note "6. the primary (server 2) dies"
-echo "[server 2]\$ $CT kill valkeyduet    # stands in for a server that lost power"; $CT kill -s KILL vd-b >/dev/null; sleep 2
+echo "[server 2]\$ $CT kill valkeyduet    # stands in for a server that lost power"; $CT kill -s KILL ${RIG}-b >/dev/null; sleep 2
 run 1 status --timeout 3
 run 1 promote
 run 1 promote --accept-data-loss
 run 1 cli set order:1 taken-by-server-1-after-the-promote
 
 note "7. the old primary (server 2) comes back: two primaries, then rejoin"
-echo "[server 2]\$ $CT start valkeyduet"; $CT start vd-b >/dev/null; $P until b 30 PONG ping >/dev/null
+echo "[server 2]\$ $CT start valkeyduet"; $CT start ${RIG}-b >/dev/null; $P until b 30 PONG ping >/dev/null
 run 2 status
 run 2 cli set order:2 taken-by-server-2-after-it-came-back
 run 2 rejoin
@@ -86,11 +86,11 @@ run 2 rejoin --yes
 run 2 status
 run 2 verify --wait 30
 run 2 cli exists order:2
-echo "[server 2]\$ $CT exec valkeyduet ls /data/valkeyduet-backup"; $CT exec vd-b ls /data/valkeyduet-backup | sed 's/^/    /'
+echo "[server 2]\$ $CT exec valkeyduet ls /data/valkeyduet-backup"; $CT exec ${RIG}-b ls /data/valkeyduet-backup | sed 's/^/    /'
 
 note "8. server 2 loses its data and is filled again from server 1"
 echo "[server 2]\$ valkeyduet down"; Vb down | sed 's/^/    /'
-echo "[server 2]\$ $CT volume rm valkeyduet-data"; $CT volume rm -f vd-b-data >/dev/null
+echo "[server 2]\$ $CT volume rm valkeyduet-data"; $CT volume rm ${RIG}-b-data >/dev/null
 up 2 replica
 wait_healthy
 run 2 status

@@ -4,7 +4,7 @@
 
 [한국어](README.ko.md) · [Quick start](#quick-start) · [Monitoring and recovery](docs/operations.md) · [Network partition lab](https://github.com/fjvbn2003/duet-lab) · [Two-VM trial](test/results/operations.md)
 
-[Replay the outage](https://fjvbn2003.github.io/duet-lab/) · [Contribute](CONTRIBUTING.md) · [Branches](BRANCHING.md)
+[Replay the outage](https://fjvbn2003.github.io/duet-lab/?engine=valkey) · [Compare 12 tools](https://fjvbn2003.github.io/duet-lab/tools.html?tool=valkeyduet) · [Contribute](CONTRIBUTING.md) · [Branches](BRANCHING.md)
 
 **Move writes between two Valkey servers on your terms.** Use a planned
 `switch` for maintenance, inspect the risk before a manual `promote`,
@@ -29,7 +29,9 @@ third voter or automatic failover.
 >   acknowledged write was missing in 8 runs on either host (557902 and
 >   67114 acknowledged writes). Six [stops across two VMs](docs/two-host-test.md)
 >   with a healthy link also lost no acknowledged keys. These observations
->   give no guarantee for another connection or workload.
+>   give no guarantee for another connection or workload. In a [later test
+>   with the link still connected](test/results/acknowledgements.md), **9 of
+>   3,100 acknowledged keys were missing** with 100 kB values in batches of 50.
 > - **A primary that comes back after a promote still acts as a primary.**
 >   Nothing fences it. `rejoin` turns it into a replica and discards what only
 >   it had; a snapshot is kept, nothing merges it back.
@@ -345,8 +347,8 @@ Not measured: `--require-replica` with a primary killed while the link is
 healthy or 2 s after it broke, and the default with a 15 s gap.
 
 `--require-replica` sets `min-replicas-to-write 1` and
-`min-replicas-max-lag 10`. It puts a bound on the loss (about the last 10 s)
-and pays for it with availability: with one node down, the other one refuses
+`min-replicas-max-lag 10`. This checks recent contact and cannot guarantee
+a maximum loss. With one node down, the other one eventually refuses
 writes with `NOREPLICAS Not enough good replicas to write.`, also after a
 `promote`, until you run `promote --solo`.
 
@@ -360,7 +362,8 @@ x86_64 host, and 683 to 809 instead of 1480 to 1666 on the arm64 host.
 The results with a healthy link are what one machine can show: the replica is
 a fraction of a millisecond away. The [two-VM stop tests](docs/two-host-test.md)
 also found no missing acknowledged keys in six runs with the link healthy.
-A longer delay or an interrupted link can change the outcome.
+The [100 kB experiment](test/results/acknowledgements.md) found missing
+keys even with a connected link. Keep a separate client receipt log.
 
 ## Persistence
 
@@ -519,12 +522,12 @@ tests; compare image ids, not digests, between a pulled and a loaded image.)
 make lint                   # syntax of the tool and the scripts; shellcheck if installed
 make test                   # all scenarios; 13 to 15 minutes on the two test hosts
 make test T="t01 t02"       # some of them
-make clean                  # remove what an interrupted run left behind
+make clean                  # list runs, then use make clean RUN=<run-id>
 ```
 
 The other checks are run directly: `test/hostdir.sh`, `test/walkthrough.sh`,
-and `test/offline.sh`, which removes the Valkey image from the machine and
-loads it back from a file. CI runs `make lint STRICT=1` (with ShellCheck),
+and `test/offline.sh`, which saves a private test tag, removes that tag and
+restores it from the archive. The source image stays in the local cache. CI runs `make lint STRICT=1` (with ShellCheck),
 `test/scenarios.sh` and `test/hostdir.sh` on every pull request, the two
 scripts once with Docker and once with Podman.
 [CONTRIBUTING.md](CONTRIBUTING.md) has the rules.

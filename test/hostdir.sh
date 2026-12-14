@@ -18,12 +18,12 @@ hostdir_rm() {
   [ -d "$D" ] || return 0
   rm -rf "$D" 2>/dev/null && return 0
   if [ "$CT" = podman ]; then $CT unshare rm -rf "$D"
-  else $CT run --rm --name vd-try --entrypoint sh -v "$D:/d" "$IMG" -c 'find /d -mindepth 1 -delete' && rmdir "$D"; fi
+  else $CT run --rm --name ${RIG}-try --entrypoint sh -v "$D:/d" "$IMG" -c 'find /d -mindepth 1 -delete' && rmdir "$D"; fi
 }
 # node B with the rig's options, but its data in the host directory.
 # node_opts prints a list of options, which has to be split into words.
 # shellcheck disable=SC2046
-up_b_hostdir() { $V up --role replica $(node_opts b | sed "s#--data vd-b-data#--data $D#") "$@"; }
+up_b_hostdir() { $V up --role replica $(node_opts b | sed "s#--data ${RIG}-b-data#--data $D#") "$@"; }
 
 echo "valkeyduet host-directory check: $($CT --version), image $IMG, $(date -u +%FT%TZ)"
 env_header
@@ -34,7 +34,7 @@ image_header
 fill a 10000 base:; same_offset 10
 
 echo "== node B on a host directory"
-Vb down >/dev/null; $CT volume rm -f vd-b-data >/dev/null
+Vb down >/dev/null; $CT volume rm ${RIG}-b-data >/dev/null
 mkdir -p "$D"
 up_b_hostdir --dry-run | sed -n '2p' | grep -o -- "-v [^ ]*data-b[^ ]*" | sed "s#$WORK#.work#; s/^/  the data mount as \`up\` passes it to the runtime: /"
 out=$(up_b_hostdir 2>&1); rc=$?; echo "$out" | sed 's/^/  | /'
@@ -46,7 +46,7 @@ if [ "$(uname -s)" = Linux ]; then
 else
   echo "  the directory on the host holds $(find "$D" -mindepth 1 -maxdepth 1 2>/dev/null | wc -l | tr -d ' ') entries visible to the user who started it"
 fi
-echo "  inside the container: $($CT exec vd-b sh -c 'ls -A /data | tr "\n" " "; stat -c "(owner of /data: %U, mode %a)" /data')"
+echo "  inside the container: $($CT exec ${RIG}-b sh -c 'ls -A /data | tr "\n" " "; stat -c "(owner of /data: %U, mode %a)" /data')"
 
 echo "== the container is removed and created again on the same directory"
 f=$(inf a sync_full); p=$(inf a sync_partial_ok)

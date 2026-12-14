@@ -17,21 +17,48 @@ LINK_SUBNET=10.94.0.0/24
 IP_A=10.94.0.11
 IP_B=10.94.0.12
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-WORK=${VALKEYDUET_TEST_DIR:-$ROOT/.work}
+# A fresh name and a private child directory are allocated even if KEEP=1.
+WORK=$(python3 "$ROOT/test/sandbox.py" new "$CT" "$$") || exit 2
+RIG=${WORK##*/}
+readonly RIG WORK
+echo "Test run $RIG" >&2
+finish_sandbox() {
+  if [ "${KEEP:-0}" = 1 ]; then
+    echo "Retained $RIG. After this shell exits, run make clean RUN=$RIG" >&2
+  else
+    python3 "$ROOT/test/sandbox.py" finish "$WORK" "$$"
+  fi
+}
+sandbox_exit() {
+  local result=$?
+  finish_sandbox || result=1
+  exit "$result"
+}
+trap sandbox_exit EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+# Prove that load restores a missing tag without removing any of the
+# developer's tags or requiring an empty image cache.
+sandbox_image() {
+  local tag="localhost/$RIG:offline"
+  "$CT" tag "$IMG" "$tag" >/dev/null || return 1
+  echo "$tag"
+}
 V="python3 $ROOT/bin/valkeyduet"
 # P is for the scripts that source this file; nothing below uses it.
 # shellcheck disable=SC2034
 P="python3 $ROOT/test/probe.py"
 UP_EXTRA=${VALKEYDUET_UP_EXTRA:-}
-export VALKEYDUET_RUNTIME VALKEYDUET_IMAGE=$IMG
+export VALKEYDUET_RUNTIME VALKEYDUET_IMAGE=$IMG VALKEYDUET_TEST_RUN=$RIG
 
 # Only what this rig created is ever removed: containers vd-a, vd-b and the helpers named below,
 # their two volumes and the three vd- networks.
 rig_down() {
   local c
-  for c in vd-a vd-b vd-wipe vd-look vd-try; do $CT rm -f $c >/dev/null 2>&1; done
-  $CT volume rm -f vd-a-data vd-b-data >/dev/null 2>&1
-  for c in vd-link vd-lan-a vd-lan-b; do $CT network rm $c >/dev/null 2>&1; done
+  for c in ${RIG}-a ${RIG}-b ${RIG}-wipe ${RIG}-look ${RIG}-try; do $CT rm -f $c >/dev/null 2>&1; done
+  $CT volume rm ${RIG}-a-data ${RIG}-b-data >/dev/null 2>&1
+  for c in ${RIG}-link ${RIG}-lan-a ${RIG}-lan-b; do $CT network rm $c >/dev/null 2>&1; done
   rm -rf "$WORK/conf-a" "$WORK/conf-b"
   return 0
 }
@@ -40,18 +67,18 @@ node_opts() { # the options that describe node a|b on the rig
   local n=$1 port ip pip link
   if [ "$n" = a ]; then port=$PA ip=$IP_A pip=$IP_B; else port=$PB ip=$IP_B pip=$IP_A; fi
   # podman and docker spell "this network, this address" differently
-  if [ "$CT" = docker ]; then link="name=vd-link,ip=$ip"; else link="vd-link:ip=$ip"; fi
-  echo "--name vd-$n --peer $pip --announce $ip --secret-file $WORK/secret --conf $WORK/conf-$n --data vd-$n-data --network vd-lan-$n --network $link --publish 127.0.0.1:$port:6379 $UP_EXTRA"
+  if [ "$CT" = docker ]; then link="name=${RIG}-link,ip=$ip"; else link="${RIG}-link:ip=$ip"; fi
+  echo "--name ${RIG}-$n --peer $pip --announce $ip --secret-file $WORK/secret --conf $WORK/conf-$n --data ${RIG}-$n-data --network ${RIG}-lan-$n --network $link --publish 127.0.0.1:$port:6379 $UP_EXTRA"
 }
 # node_up a|b primary|replica [more options]: the real `valkeyduet up`.
 # node_opts prints a list of options, which has to be split into words here.
 # shellcheck disable=SC2046
 node_up() { local n=$1 r=$2; shift 2; $V up --role "$r" $(node_opts "$n") "$@"; }
-Va() { local c=$1; shift; $V "$c" --name vd-a "$@"; }
-Vb() { local c=$1; shift; $V "$c" --name vd-b "$@"; }
+Va() { local c=$1; shift; $V "$c" --name ${RIG}-a "$@"; }
+Vb() { local c=$1; shift; $V "$c" --name ${RIG}-b "$@"; }
 
 # q NODE COMMAND...: one command as the local admin, through valkey-cli inside the container
-q() { local n=$1; shift; $CT exec -i "vd-$n" sh /etc/valkeyduet/cli.sh local "$@" 2>&1; }
+q() { local n=$1; shift; $CT exec -i "${RIG}-$n" sh /etc/valkeyduet/cli.sh local "$@" 2>&1; }
 # inf NODE FIELD: one field of INFO
 inf() { q "$1" info | tr -d '\r' | sed -n "s/^$2://p" | head -1; }
 role() { inf "$1" role; }
@@ -90,9 +117,9 @@ wait_healthy() {
 rig_up() {
   local t0
   rig_down; mkdir -p "$WORK"
-  $CT network create --subnet $LINK_SUBNET vd-link >/dev/null || return 1
-  $CT network create vd-lan-a >/dev/null || return 1
-  $CT network create vd-lan-b >/dev/null || return 1
+  $CT network create --subnet $LINK_SUBNET ${RIG}-link >/dev/null || return 1
+  $CT network create ${RIG}-lan-a >/dev/null || return 1
+  $CT network create ${RIG}-lan-b >/dev/null || return 1
   [ -s "$WORK/secret" ] || (umask 077; $V secret > "$WORK/secret")
   t0=$(ms); node_up a primary > "$WORK/up-a.out" 2>&1 || { cat "$WORK/up-a.out" >&2; return 1; }
   # T_UP_A and T_UP_B are results for the scripts that source this file; nothing here reads them.
@@ -109,8 +136,8 @@ rig_up() {
 # connection through that way while the networks are being rearranged, and such a connection then
 # survives every later one-sided cut (seen during development: replica connected from the bridge's
 # gateway address, data flowing during the "cut").
-linkcut() { $CT network disconnect vd-link vd-a && $CT network disconnect vd-link vd-b; }
-linkheal() { $CT network connect --ip $IP_B vd-link vd-b && $CT network connect --ip $IP_A vd-link vd-a; }
+linkcut() { $CT network disconnect ${RIG}-link ${RIG}-a && $CT network disconnect ${RIG}-link ${RIG}-b; }
+linkheal() { $CT network connect --ip $IP_B ${RIG}-link ${RIG}-b && $CT network connect --ip $IP_A ${RIG}-link ${RIG}-a; }
 
 # resync_kind NODE FULL_BEFORE PARTIAL_BEFORE: what the primary NODE served since those counter values
 resync_kind() {
@@ -119,8 +146,7 @@ resync_kind() {
   if [ "$f" -gt "$2" ]; then echo "full resync"; elif [ "$p" -gt "$3" ]; then echo "partial resync"; else echo "no resync"; fi
 }
 
-# rig_clean: rig_down, and the work directory with the secret and the scratch files of a run
-rig_clean() { rig_down; rm -rf "$WORK"; return 0; }
+rig_clean() { rig_down; }
 
 # What ran where, printed at the top of every run so that a saved log says by itself which versions it measured.
 # No host name, no user name, no address: a log is meant to be published as it is.

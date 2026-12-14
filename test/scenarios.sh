@@ -37,7 +37,8 @@ sys.exit(0 if r["healthy"] and all(r["nodes"].values()) and not r["reasons"]
   out=$(Va version); echo "$out" | sed 's/^/  | /'
   echo "$out" | grep -q "^valkeyduet $TOOL_VERSION\$" && echo "$out" | grep -q "^image id   sha256:[0-9a-f]\{64\}\$" && echo "$out" | grep -q "^server     Valkey $c\$" && ok "version prints the tool version, the image id and the server version" || bad "version output"
   out=$(q b set x 1); case "$out" in READONLY*) ok "the replica refuses writes: $out";; *) bad "a write on the replica: $out";; esac
-  j=$($P lag a b 50); echo "$j" > "$WORK/lag.json"
+  j=$($P lag a b 50) || { bad "replication timing probe failed"; return; }
+  echo "$j" > "$WORK/lag.json"
   echo "  50 single writes on A: readable on B after $(J lag readable_on_replica_ms.median) ms (median; $(J lag readable_on_replica_ms.min) to $(J lag readable_on_replica_ms.max)); SET then WAIT 1 returned after $(J lag set_plus_wait1_ms.median) ms (median; $(J lag set_plus_wait1_ms.min) to $(J lag set_plus_wait1_ms.max)); one round trip through valkey-cli alone costs $(J lag one_round_trip_ms) ms"
   c=; for i in 1 2 3 4 5; do c="$c $(Va status | sed -n 's/^a write here reaches the peer *\([0-9.]*\) ms.*/\1/p')"; done
   echo "  status on the primary, \"a write here reaches the peer\", 5 runs (ms):$c"
@@ -50,8 +51,8 @@ sys.exit(0 if r["healthy"] and all(r["nodes"].values()) and not r["reasons"]
   t0=$(ms); out=$(Va verify --wait 10); rc=$?
   [ $rc = 0 ] && ok "verify: $out, compared in $(( $(ms) - t0 )) ms" || bad "verify: $out"
   mem=$(inf a used_memory_human)
-  echo "  memory of the two containers with 200001 keys, as the runtime reports it: $($CT stats --no-stream --format '{{.Name}} {{.MemUsage}}' vd-a vd-b 2>/dev/null | tr '\n' ';')"
-  $CT rm -f vd-b >/dev/null; $CT volume rm -f vd-b-data >/dev/null
+  echo "  memory of the two containers with 200001 keys, as the runtime reports it: $($CT stats --no-stream --format '{{.Name}} {{.MemUsage}}' ${RIG}-a ${RIG}-b 2>/dev/null | tr '\n' ';')"
+  $CT rm -f ${RIG}-b >/dev/null; $CT volume rm ${RIG}-b-data >/dev/null
   t0=$(ms); node_up b replica > "$WORK/up-b.out" 2>&1; t=$(( $(ms) - t0 ))
   [ "$(q b dbsize)" = 200001 ] && ok "an empty replica joined a primary holding 200001 keys ($mem in memory): \`up\` returned after $t ms with all keys copied" || bad "join with data: $(cat "$WORK/up-b.out")"
   check "verify says IDENTICAL" Va verify --wait 30
@@ -91,7 +92,7 @@ t02() { echo "== t02 planned switch while a client is writing"
   [ $rc = 0 ] && [ "$(role a)" = slave ] && [ "$(role b)" = master ] && ok "switch run on the primary: B is the primary now, A follows it" || bad "switch on the primary (rc=$rc, A=$(role a), B=$(role b))"
   report_load t02a w1: b
   check "verify says IDENTICAL" Va verify --wait 30
-  $CT restart -t 20 vd-a vd-b >/dev/null; wait_healthy
+  $CT restart -t 20 ${RIG}-a ${RIG}-b >/dev/null; wait_healthy
   [ "$(role a)" = slave ] && [ "$(role b)" = master ] && ok "both containers restarted: the exchanged roles were remembered" || bad "roles after restart: A=$(role a), B=$(role b)"
   $P load --node b --follow --seconds 8 --prefix w2: --out "$WORK/t02b.ack" > "$WORK/t02b.json" &
   sleep 3; out=$(Va switch); rc=$?; wait
@@ -104,7 +105,7 @@ t02() { echo "== t02 planned switch while a client is writing"
   echo "  six more switches under one load, time from the command until the other node was primary (ms):$c"
   [ "$(role a)" = master ] && report_load t02c w3: a
   check "verify says IDENTICAL" Va verify --wait 30
-  $CT stop -t 20 vd-b >/dev/null
+  $CT stop -t 20 ${RIG}-b >/dev/null
   out=$(Va switch 2>&1); rc=$?; echo "$out" | head -2 | cut -c1-200 | sed 's/^/  | /'
   [ $rc = 1 ] && [ "$(role a)" = master ] && ok "with the replica down, switch refuses and changes nothing" || bad "switch without a replica (rc=$rc)"
 }
@@ -118,7 +119,7 @@ kill_run() {
   $P load --node a --seconds 40 --prefix w: --out "$WORK/t03.ack" "$@" > "$WORK/t03.json" &
   sleep 3
   [ "$cut" = 0 ] || { linkcut; sleep "$cut"; }
-  $CT kill -s KILL vd-a >/dev/null; wait; sleep 1
+  $CT kill -s KILL ${RIG}-a >/dev/null; wait; sleep 1
   pr=$($P present b w: "$WORK/t03.ack"); LOST=$(echo "$pr" | jf missing)
   echo "  $label: $(J t03 acked) acknowledged ($(J t03 acked_per_s)/s), $LOST of them not on the replica"
 }
@@ -147,7 +148,7 @@ t03() { echo "== t03 the primary is killed (SIGKILL) while a client writes"
   KILL_UP=
   echo "  -- promote"
   fresh || return
-  fill a 1000 base:; same_offset 10; $CT kill -s KILL vd-a >/dev/null; sleep 1
+  fill a 1000 base:; same_offset 10; $CT kill -s KILL ${RIG}-a >/dev/null; sleep 1
   out=$(Vb status 2>&1); rc=$?; echo "$out" | sed 's/^/  | /'
   [ $rc = 1 ] && ok "status on the replica says DEGRADED" || bad "status with the primary dead"
   Vb promote > "$WORK/promote.out" 2>&1; rc=$?
@@ -174,7 +175,7 @@ promote_disconnected() {
 
 # look_inside FILE: load a snapshot from A's data volume in a scratch server; prints "KEYS EXISTS(only-a:1)"
 look_inside() {
-  $CT run --rm --network none --name vd-look --entrypoint sh -v vd-a-data:/d:ro "$IMG" -c "cp /d/valkeyduet-backup/$1 /tmp/dump.rdb && cd /tmp && valkey-server --port 7000 --dir /tmp --save '' --daemonize yes --logfile /tmp/log >/dev/null && sleep 1 && echo \$(valkey-cli -p 7000 dbsize) \$(valkey-cli -p 7000 exists only-a:1)" 2>&1
+  $CT run --rm --network none --name ${RIG}-look --entrypoint sh -v ${RIG}-a-data:/d:ro "$IMG" -c "cp /d/valkeyduet-backup/$1 /tmp/dump.rdb && cd /tmp && valkey-server --port 7000 --dir /tmp --save '' --daemonize yes --logfile /tmp/log >/dev/null && sleep 1 && echo \$(valkey-cli -p 7000 dbsize) \$(valkey-cli -p 7000 exists only-a:1)" 2>&1
 }
 
 t04() { echo "== t04 the old primary comes back after a promote: two primaries, then rejoin"
@@ -182,10 +183,10 @@ t04() { echo "== t04 the old primary comes back after a promote: two primaries, 
   fresh || return
   fill a 1000 base:; same_offset 10
   $P load --node a --seconds 30 --pipeline 100 --prefix w: --out "$WORK/t04.ack" > "$WORK/t04.json" &
-  sleep 2; $CT kill -s KILL vd-a >/dev/null; wait; sleep 1
+  sleep 2; $CT kill -s KILL ${RIG}-a >/dev/null; wait; sleep 1
   lost=$($P present b w: "$WORK/t04.ack" | jf missing)
   promote_disconnected || return; fill b 30 new:
-  $CT start vd-a >/dev/null; $P until a 30 PONG ping >/dev/null
+  $CT start ${RIG}-a >/dev/null; $P until a 30 PONG ping >/dev/null
   [ "$(role a)" = master ] && [ "$(role b)" = master ] && ok "the old primary restarted as a primary: the pair has two primaries" || bad "roles: A=$(role a) B=$(role b)"
   out=$(Va status); rc=$?; echo "$out" | sed 's/^/  | /'
   [ $rc = 1 ] && echo "$out" | grep -q "BOTH NODES ARE PRIMARY" && ok "status names the problem" || bad "status with two primaries"
@@ -208,7 +209,7 @@ sys.exit(0 if not r["healthy"] and "split_brain" in r["reasons"] else 1)'; then
   [ $rc = 0 ] && echo "$out" | grep -q "REJOINED.*full resync" && ok "rejoin --yes: the old primary follows the new one after a full resync ($(( $(ms) - t0 )) ms for the command)" || bad "rejoin (rc=$rc)"
   check "verify says IDENTICAL" Va verify --wait 30
   [ "$(q a exists only-a:1)" = 0 ] && [ "$(q a dbsize)" = "$kb" ] && ok "the old primary holds the new primary's $kb keys; its own $only keys are gone from the pair" || bad "after rejoin: A has $(q a dbsize) keys"
-  f=$($CT exec vd-a sh -c 'ls /data/valkeyduet-backup' | head -1)
+  f=$($CT exec ${RIG}-a sh -c 'ls /data/valkeyduet-backup' | head -1)
   out=$(look_inside "$f")
   [ "$out" = "$ka 1" ] && ok "the snapshot rejoin kept ($f) loads in a scratch server: $ka keys, the discarded ones included" || bad "snapshot: $out (expected $ka 1)"
 
@@ -284,17 +285,17 @@ t06() { echo "== t06 --require-replica: the primary refuses writes when no repli
   fresh --require-replica || return
   [ "$(q a set t06 1)" = OK ] && ok "with the replica attached the primary accepts writes" || bad "write with replica"
   Va status | grep "writes without" | sed 's/^/  | /'
-  refuse_run "replica stopped with docker/podman stop" $CT stop -t 20 vd-b
+  refuse_run "replica stopped with docker/podman stop" $CT stop -t 20 ${RIG}-b
   Va status | grep "writes without" | sed 's/^/  | /'
-  $CT start vd-b >/dev/null; n=$($P until a 60 OK set t06 2) && echo "  writes accepted again $n ms after the replica's container was started"
+  $CT start ${RIG}-b >/dev/null; n=$($P until a 60 OK set t06 2) && echo "  writes accepted again $n ms after the replica's container was started"
   wait_healthy
-  refuse_run "replica killed with SIGKILL" $CT kill -s KILL vd-b
-  $CT start vd-b >/dev/null; n=$($P until a 60 OK set t06 3) && echo "  writes accepted again $n ms after the replica's container was started"
+  refuse_run "replica killed with SIGKILL" $CT kill -s KILL ${RIG}-b
+  $CT start ${RIG}-b >/dev/null; n=$($P until a 60 OK set t06 3) && echo "  writes accepted again $n ms after the replica's container was started"
   wait_healthy
   refuse_run "link cut, replica alive but out of reach" linkcut
   linkheal; n=$($P until a 60 OK set t06 4) && echo "  writes accepted again $n ms after the link returned"
   wait_healthy
-  $CT kill -s KILL vd-a >/dev/null; sleep 1
+  $CT kill -s KILL ${RIG}-a >/dev/null; sleep 1
   promote_disconnected || return
   out=$(q b set solo 1); case "$out" in NOREPLICAS*) ok "a promoted node that requires a replica refuses writes while it is alone";; *) bad "promoted node alone: $out";; esac
   Vb promote --accept-data-loss --solo 2>&1 | sed 's/^/  | /'
@@ -313,43 +314,43 @@ t07() { echo "== t07 persistence traps: what the replica holds after the primary
   local n out rc f p
   echo "  -- --persistence none"
   fresh --persistence none || return
-  [ "$($CT inspect -f '{{.HostConfig.RestartPolicy.Name}}' vd-a)" = no ] && ok "valkeyduet creates the container without automatic restart" || bad "restart policy"
+  [ "$($CT inspect -f '{{.HostConfig.RestartPolicy.Name}}' ${RIG}-a)" = no ] && ok "valkeyduet creates the container without automatic restart" || bad "restart policy"
   fill a 1000 base:; same_offset 10
   [ "$(q b dbsize)" = 1000 ] || bad "replica not filled"
-  $CT restart -t 20 vd-a >/dev/null
+  $CT restart -t 20 ${RIG}-a >/dev/null
   n=$($P until b 60 0 dbsize) && ok "primary restarted by hand: it came back empty and the replica was emptied too, $n ms after the restart command returned (1000 keys gone from both)" || bad "replica still has $(q b dbsize) keys"
   fill a 500 snap:; q a bgsave >/dev/null; sleep 1; q a flushall >/dev/null; fill a 7 now:; same_offset 10
-  $CT restart -t 20 vd-a >/dev/null; $P until a 30 PONG ping >/dev/null; sleep 2
+  $CT restart -t 20 ${RIG}-a >/dev/null; $P until a 30 PONG ping >/dev/null; sleep 2
   echo "  a snapshot (BGSAVE) made by hand while it held 500 keys, then 7 other keys, then restart: A has $(q a dbsize) keys, B has $(q b dbsize) (now:1 exists on A: $(q a exists now:1))"
   [ "$(q a dbsize)" = 500 ] && ok "a node without persistence still loads a dump.rdb it finds at start: 500 old keys came back, on both nodes" || bad "expected the old snapshot to load"
 
   echo "  -- the default (--persistence aof)"
   fresh || return
   fill a 1000 base:; same_offset 10; sleep 2
-  $CT kill -s KILL vd-a >/dev/null; $CT start vd-a >/dev/null; $P until a 30 PONG ping >/dev/null; wait_healthy
+  $CT kill -s KILL ${RIG}-a >/dev/null; $CT start ${RIG}-a >/dev/null; $P until a 30 PONG ping >/dev/null; wait_healthy
   [ "$(q a dbsize)" = 1000 ] && [ "$(q b dbsize)" = 1000 ] && ok "primary killed and started again 2 s after the last write: both nodes have all 1000 keys ($(resync_kind a 0 0) of the replica)" || bad "aof: A=$(q a dbsize) B=$(q b dbsize)"
-  $CT restart -t 20 vd-a >/dev/null; $P until a 30 PONG ping >/dev/null; wait_healthy
+  $CT restart -t 20 ${RIG}-a >/dev/null; $P until a 30 PONG ping >/dev/null; wait_healthy
   [ "$(q a dbsize)" = 1000 ] && [ "$(q b dbsize)" = 1000 ] && ok "primary restarted cleanly: both nodes have all 1000 keys ($(resync_kind a 0 0) of the replica)" || bad "aof clean restart"
 
   echo "  -- --persistence rdb (snapshots only)"
   fresh --persistence rdb || return
   fill a 1000 base:; q a bgsave >/dev/null; sleep 1; fill a 500 late:; same_offset 10
   echo "  1000 keys, snapshot, 500 more keys: A has $(q a dbsize), B has $(q b dbsize)"
-  $CT kill -s KILL vd-a >/dev/null; $CT start vd-a >/dev/null; $P until a 30 PONG ping >/dev/null; wait_healthy
+  $CT kill -s KILL ${RIG}-a >/dev/null; $CT start ${RIG}-a >/dev/null; $P until a 30 PONG ping >/dev/null; wait_healthy
   [ "$(q a dbsize)" = 1000 ] && [ "$(q b dbsize)" = 1000 ] && ok "primary killed and started again: it came back with the snapshot's 1000 keys and the replica, which had all 1500, was set back to 1000 as well ($(resync_kind a 0 0))" || bad "rdb kill: A=$(q a dbsize) B=$(q b dbsize)"
   fill a 500 late:; same_offset 10
-  $CT restart -t 20 vd-a >/dev/null; $P until a 30 PONG ping >/dev/null; wait_healthy
+  $CT restart -t 20 ${RIG}-a >/dev/null; $P until a 30 PONG ping >/dev/null; wait_healthy
   [ "$(q a dbsize)" = 1500 ] && [ "$(q b dbsize)" = 1500 ] && ok "primary restarted cleanly (it saves on shutdown): both nodes have all 1500 keys ($(resync_kind a 0 0))" || bad "rdb clean restart: A=$(q a dbsize) B=$(q b dbsize)"
 
   echo "  -- the primary's data directory is wiped (disk replaced, wrong volume mounted)"
   fresh || return
   fill a 1000 base:; same_offset 10
-  $CT stop -t 20 vd-a >/dev/null
-  $CT run --rm --name vd-wipe --entrypoint sh -v vd-a-data:/data "$IMG" -c 'rm -rf /data/* /data/.[!.]* 2>/dev/null; true'
-  $CT start vd-a >/dev/null 2>&1; sleep 5
-  out=$($CT logs vd-a 2>&1 | grep -c "not starting")
-  [ "$out" -ge 1 ] && [ "$(q b dbsize)" = 1000 ] && ok "the node refuses to start on a data directory without its role file (container state: $($CT inspect -f '{{.State.Status}}' vd-a)); the replica keeps its 1000 keys" || bad "wiped primary: log matches $out, B has $(q b dbsize) keys"
-  $CT logs vd-a 2>&1 | grep valkeyduet | sed -n '1,3s/^/  | /p'
+  $CT stop -t 20 ${RIG}-a >/dev/null
+  $CT run --rm --name ${RIG}-wipe --entrypoint sh -v ${RIG}-a-data:/data "$IMG" -c 'rm -rf /data/* /data/.[!.]* 2>/dev/null; true'
+  $CT start ${RIG}-a >/dev/null 2>&1; sleep 5
+  out=$($CT logs ${RIG}-a 2>&1 | grep -c "not starting")
+  [ "$out" -ge 1 ] && [ "$(q b dbsize)" = 1000 ] && ok "the node refuses to start on a data directory without its role file (container state: $($CT inspect -f '{{.State.Status}}' ${RIG}-a)); the replica keeps its 1000 keys" || bad "wiped primary: log matches $out, B has $(q b dbsize) keys"
+  $CT logs ${RIG}-a 2>&1 | grep valkeyduet | sed -n '1,3s/^/  | /p'
   promote_disconnected || return
   Va down >/dev/null || { bad "recovery stopped because down did not confirm removal"; return 1; }
   node_up a replica > "$WORK/up-a.out" 2>&1; rc=$?
@@ -362,11 +363,11 @@ t08() { echo "== t08 the replica is stopped while the primary keeps writing"
     fresh --persistence $mode || return
     fill a 10000 base:; same_offset 10
     f=$(inf a sync_full); p=$(inf a sync_partial_ok)
-    t0=$(ms); $CT stop -t 20 vd-b >/dev/null; t=$(( $(ms) - t0 ))
+    t0=$(ms); $CT stop -t 20 ${RIG}-b >/dev/null; t=$(( $(ms) - t0 ))
     fill a 20000 more:
     [ "$(q a set alone 1)" = OK ] && ok "--persistence $mode: the primary served writes alone (20000 keys)" || bad "primary alone"
     Va status >/dev/null 2>&1; [ $? = 1 ] && ok "status says DEGRADED" || bad "status with the replica down"
-    $CT start vd-b >/dev/null
+    $CT start ${RIG}-b >/dev/null
     n=$($P until b 120 30001 dbsize) && ok "replica has all 30001 keys $n ms after its container was started ($(resync_kind a "$f" "$p")); stopping it had taken $t ms" || bad "replica did not catch up"
     wait_healthy; check "verify says IDENTICAL" Va verify --wait 30
   done
@@ -392,7 +393,7 @@ t09() { echo "== t09 verify finds differences made on purpose"
   out=$(Vb verify --ignore-ttl); rc=$?
   [ $rc = 1 ] && echo "$out" | grep -q "5 differ, 1 only here, 1 only on the peer" && ok "verify on B with --ignore-ttl: the expiry difference is left out, here and peer are swapped" || bad "verify --ignore-ttl: $(echo "$out" | tail -1)"
   out=$(Va verify --json | jf identical); [ "$out" = False ] && ok "verify --json says identical: false" || bad "json: $out"
-  $CT rm -f vd-b >/dev/null; $CT volume rm -f vd-b-data >/dev/null; node_up b replica >/dev/null 2>&1
+  $CT rm -f ${RIG}-b >/dev/null; $CT volume rm ${RIG}-b-data >/dev/null; node_up b replica >/dev/null 2>&1
   check "after the replica was rebuilt from an empty data directory, verify says IDENTICAL" Va verify --wait 30
 }
 
@@ -405,20 +406,20 @@ t10() { echo "== t10 passwords stay out of sight"
   while kill -0 $pid 2>/dev/null; do
     n=$((n + 1))
     ps axww -o command | grep -F -f "$WORK/needles" >/dev/null && hits=$((hits + 1))
-    $CT top vd-a 2>/dev/null | grep -F -f "$WORK/needles" >/dev/null && hits=$((hits + 1))
-    $CT top vd-b 2>/dev/null | grep -F -f "$WORK/needles" >/dev/null && hits=$((hits + 1))
+    $CT top ${RIG}-a 2>/dev/null | grep -F -f "$WORK/needles" >/dev/null && hits=$((hits + 1))
+    $CT top ${RIG}-b 2>/dev/null | grep -F -f "$WORK/needles" >/dev/null && hits=$((hits + 1))
   done
   [ $hits = 0 ] && [ $n -gt 5 ] && ok "no password in $n samples of the host's process list and of both containers' while status, verify and switch ran" || bad "password seen in a process list ($hits hits in $n samples)"
-  out=$($CT inspect vd-a vd-b | grep -c -F -f "$WORK/needles"); [ "$out" = 0 ] && ok "none in the container definitions (inspect)" || bad "password in inspect"
-  out=$( { $CT logs vd-a; $CT logs vd-b; node_up a primary --dry-run; } 2>&1 | grep -c -F -f "$WORK/needles"); [ "$out" = 0 ] && ok "none in the container logs or in \`up --dry-run\`" || bad "password in logs or dry run"
+  out=$($CT inspect ${RIG}-a ${RIG}-b | grep -c -F -f "$WORK/needles"); [ "$out" = 0 ] && ok "none in the container definitions (inspect)" || bad "password in inspect"
+  out=$( { $CT logs ${RIG}-a; $CT logs ${RIG}-b; node_up a primary --dry-run; } 2>&1 | grep -c -F -f "$WORK/needles"); [ "$out" = 0 ] && ok "none in the container logs or in \`up --dry-run\`" || bad "password in logs or dry run"
   out=$(python3 -c 'import os, sys
 d = sys.argv[1]
 print(oct(os.stat(d).st_mode & 0o777), " ".join(sorted(set(oct(os.stat(os.path.join(d, f)).st_mode & 0o777) for f in os.listdir(d)))))' "$WORK/conf-a")
   [ "$out" = "0o700 0o600" ] && ok "config directory is 0700 and every file in it 0600" || bad "config modes: $out"
-  out=$($CT exec vd-a valkey-cli ping 2>&1); case "$out" in *NOAUTH*) ok "without a password Valkey answers: $out";; *) bad "unauthenticated: $out";; esac
-  out=$(printf 'SET x 1\nCONFIG GET primaryauth\nCONFIG SET maxmemory 0\nFLUSHALL\nREPLICAOF NO ONE\nACL LIST\nSHUTDOWN NOSAVE\nEVAL "return redis.call([[DEL]], [[x]])" 0\n' | $CT exec -i vd-a sh /etc/valkeyduet/cli.sh peer 2>&1 | grep -c NOPERM)
+  out=$($CT exec ${RIG}-a valkey-cli ping 2>&1); case "$out" in *NOAUTH*) ok "without a password Valkey answers: $out";; *) bad "unauthenticated: $out";; esac
+  out=$(printf 'SET x 1\nCONFIG GET primaryauth\nCONFIG SET maxmemory 0\nFLUSHALL\nREPLICAOF NO ONE\nACL LIST\nSHUTDOWN NOSAVE\nEVAL "return redis.call([[DEL]], [[x]])" 0\n' | $CT exec -i ${RIG}-a sh /etc/valkeyduet/cli.sh peer 2>&1 | grep -c NOPERM)
   [ "$out" = 8 ] && ok "the peer account is refused SET, CONFIG GET, CONFIG SET, FLUSHALL, REPLICAOF, ACL LIST, SHUTDOWN and a script that writes" || bad "peer account: $out of 8 refused"
-  out=$(printf 'GET x\nDBSIZE\n' | $CT exec -i vd-a sh /etc/valkeyduet/cli.sh peer 2>&1 | grep -c NOPERM)
+  out=$(printf 'GET x\nDBSIZE\n' | $CT exec -i ${RIG}-a sh /etc/valkeyduet/cli.sh peer 2>&1 | grep -c NOPERM)
   [ "$out" = 0 ] && ok "the peer account may read" || bad "peer account cannot read"
 }
 
@@ -428,23 +429,23 @@ t11() { echo "== t11 Quadlet unit"
   # node_opts prints a list of options, which has to be split into words.
   # shellcheck disable=SC2046
   out=$($V quadlet --role replica $(node_opts b) --dry-run)
-  echo "$out" | grep -q "^Exec=sh /etc/valkeyduet/start.sh" && echo "$out" | grep -q "^Restart=always" && echo "$out" | grep -q "^Volume=vd-b-data:/data" \
+  echo "$out" | grep -q "^Exec=sh /etc/valkeyduet/start.sh" && echo "$out" | grep -q "^Restart=always" && echo "$out" | grep -q "^Volume=${RIG}-b-data:/data" \
     && ok "quadlet --dry-run prints a unit with the same command and volumes as \`up\`" || bad "quadlet --dry-run"
   if [ "$CT" != podman ] || ! systemctl --user show-environment >/dev/null 2>&1; then
     echo "  skipped: running the unit needs Podman and a systemd user session (this host: $CT, $(uname -s))"; return 0
   fi
-  $CT rm -f vd-b >/dev/null
+  $CT rm -f ${RIG}-b >/dev/null
   # the same list of options, split into words
   # shellcheck disable=SC2046
   $V quadlet --role replica $(node_opts b) --out "$d" >/dev/null
   systemctl --user daemon-reload
-  if systemctl --user start vd-b.service; then ok "systemd started the generated unit"; else bad "unit did not start: $(systemctl --user status vd-b.service 2>&1 | tail -3)"; fi
+  if systemctl --user start ${RIG}-b.service; then ok "systemd started the generated unit"; else bad "unit did not start: $(systemctl --user status ${RIG}-b.service 2>&1 | tail -3)"; fi
   wait_healthy && ok "the systemd-managed node follows the primary" || bad "not healthy under systemd"
   q a set via-quadlet 1 >/dev/null; $P until b 30 1 get via-quadlet >/dev/null && ok "a write on A reaches the systemd-managed node" || bad "A -> B with Quadlet"
   check "switch works with the systemd-managed node" Va switch
   check "verify says IDENTICAL" Va verify --wait 30
-  systemctl --user stop vd-b.service
-  rm -f "$d/vd-b.container"; systemctl --user daemon-reload
+  systemctl --user stop ${RIG}-b.service
+  rm -f "$d/${RIG}-b.container"; systemctl --user daemon-reload
 }
 
 t12() { echo "== t12 bundle and load: the image as a file for a host that cannot pull"
