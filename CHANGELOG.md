@@ -7,6 +7,8 @@ While the version is 0.x, any release may change commands, options or output.
 
 ## [Unreleased]
 
+- Stop by full ID even between automatic restarts. Recheck shutdown before removal.
+
 - Record a rolling reboot on two guests, with checks and two-sided reads before and after every write.
 - Add English and Korean contributor instructions, branch guidelines and issue templates.
 

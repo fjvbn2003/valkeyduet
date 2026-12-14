@@ -74,3 +74,9 @@ manager before continuing.
 Use `systemctl --user` for systemd-managed services. Coordinate restarts
 with the service manager so it cannot recreate a container while the CLI is
 working on it. Run `systemctl --user daemon-reload` after replacing a unit.
+
+A missing role file can leave a managed container repeatedly exiting.
+Even an `exited` status may be temporary under a restart policy. `down`
+explicitly stops such a container and rechecks its full ID. Stop any
+external supervisor first. If shutdown cannot be confirmed, leave the
+volumes alone and investigate before starting a replacement.

@@ -349,8 +349,10 @@ t07() { echo "== t07 persistence traps: what the replica holds after the primary
   $CT start vd-a >/dev/null 2>&1; sleep 5
   out=$($CT logs vd-a 2>&1 | grep -c "not starting")
   [ "$out" -ge 1 ] && [ "$(q b dbsize)" = 1000 ] && ok "the node refuses to start on a data directory without its role file (container state: $($CT inspect -f '{{.State.Status}}' vd-a)); the replica keeps its 1000 keys" || bad "wiped primary: log matches $out, B has $(q b dbsize) keys"
-  $CT logs vd-a 2>&1 | grep valkeyduet | head -3 | sed 's/^/  | /'
-  promote_disconnected || return; Va down >/dev/null; node_up a replica > "$WORK/up-a.out" 2>&1; rc=$?
+  $CT logs vd-a 2>&1 | grep valkeyduet | sed -n '1,3s/^/  | /p'
+  promote_disconnected || return
+  Va down >/dev/null || { bad "recovery stopped because down did not confirm removal"; return 1; }
+  node_up a replica > "$WORK/up-a.out" 2>&1; rc=$?
   [ $rc = 0 ] && [ "$(role a)" = slave ] && [ "$(q a dbsize)" = 1000 ] && ok "way out: promote the replica, then \`up --role replica\` on the wiped node; it copied the 1000 keys back" || bad "recovery: $(cat "$WORK/up-a.out")"
 }
 

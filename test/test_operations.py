@@ -304,6 +304,7 @@ class Shutdown(unittest.TestCase):
         self.missing = False
         self.failure = ""
         self.removed = set()
+        self.respawn = False
 
     def runtime(self, cmd, **opts):
         action = cmd[1]
@@ -320,13 +321,19 @@ class Shutdown(unittest.TestCase):
             if self.missing or name in self.removed:
                 return subprocess.CompletedProcess(cmd, 1, b"", b"missing")
             mounts = [] if self.failure == "other" else [dict(Destination=p) for p in names[name]]
+            policy = "always" if self.respawn else "no"
             data = json.dumps([dict(Id=ids[name], Name="/" + name, Mounts=mounts,
+                                   HostConfig=dict(RestartPolicy=dict(Name=policy)),
                                    State=dict(Status="running" if self.running else "exited"))]).encode()
         else:
             self.changes.append(cmd[1:])
             rc = int(action == self.failure)
             if action == "stop" and not rc and self.failure != "still running":
                 self.running = False
+                self.respawn = False
+            if action == "rm" and self.respawn:
+                self.running = True
+                rc = 1
             if action == "rm" and not rc:
                 self.removed.add(cmd[-1])
         return subprocess.CompletedProcess(cmd, rc, data, b"error")
@@ -356,6 +363,25 @@ class Shutdown(unittest.TestCase):
         for cmd in self.changes:
             self.assertRegex(cmd[-1], "^[0-9a-f]{64}$")
             self.assertNotIn("-f", cmd)
+
+    def test_exited_between_restarts_needs_an_explicit_stop_by_id(self):
+        # Under Podman an exited container can return to running before rm.
+        self.args.runtime = "podman"
+        self.running = False
+        self.respawn = True
+        self.assertEqual(self.down(), 0)
+        self.assertEqual([cmd[0] for cmd in self.changes], ["stop", "rm"])
+        self.assertEqual(self.changes[0][-1], self.changes[1][-1])
+        self.assertNotIn("-f", self.changes[1])
+
+    def test_failed_stop_between_restarts_does_not_remove_anything(self):
+        self.args.runtime = "podman"
+        self.running = False
+        self.respawn = True
+        self.failure = "stop"
+        with self.assertRaises(SystemExit):
+            self.down()
+        self.assertEqual([cmd[0] for cmd in self.changes], ["stop"])
 
     def test_an_already_absent_container_does_not_require_a_stop(self):
         self.missing = True

@@ -1174,7 +1174,8 @@ def stop_container(runtime, name, grace, remove=True):
             mounts = {m["Destination"] for m in info["Mounts"]}
             matches = {CONF, "/data"} <= mounts
             if matches and info["Name"].lstrip("/") == name and re.fullmatch("[a-f0-9]{64}", cid):
-                return cid, info["State"]["Status"]
+                restart = info.get("HostConfig", {}).get("RestartPolicy", {}).get("Name")
+                return cid, info["State"]["Status"], restart
         except (ValueError, IndexError, KeyError, TypeError, AttributeError):
             pass
         die("cannot confirm %s is a valkeyduet container. Check its name and mounts" % name, 1)
@@ -1182,9 +1183,13 @@ def stop_container(runtime, name, grace, remove=True):
     current = inspect(name)
     if not current:
         return False
-    cid, status = current
+    cid, status, restart = current
     stopped = ("exited", "stopped", "created", "configured")
-    if status not in stopped:
+    # A process that exits before serving can already be scheduled for restart.
+    # Tell the runtime to cancel its policy even between starts, then inspect the
+    # original full ID again. Never override an active process with rm -f.
+    can_restart = status in ("exited", "stopped") and restart not in ("", "no", "never")
+    if status not in stopped or can_restart:
         if call("stop", "-t", str(grace), cid).returncode:
             die("failed to stop %s. Inspect it before continuing" % name, 1)
         current = inspect(cid)

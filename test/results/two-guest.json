@@ -1,9 +1,9 @@
 {
-  "observed_at": "2026-12-14T16:22:23+00:00",
+  "observed_at": "2026-12-14T17:54:49+00:00",
   "steps": [
     {
       "phase": "connected",
-      "elapsed_ms": 1000,
+      "elapsed_ms": 846,
       "a": "v1",
       "b": "v1",
       "check": {
@@ -23,7 +23,7 @@
     },
     {
       "phase": "partitioned",
-      "elapsed_ms": 4801,
+      "elapsed_ms": 4537,
       "a": "v2",
       "b": "v1",
       "check": {
@@ -42,13 +42,13 @@
     },
     {
       "phase": "reconnected",
-      "elapsed_ms": 8215,
+      "elapsed_ms": 8837,
       "a": "v2",
       "b": "v2",
       "check": {
         "healthy": true,
         "metrics": {
-          "lag_bytes": 75,
+          "lag_bytes": 0,
           "local_primary": 1
         },
         "nodes": {
@@ -62,11 +62,11 @@
     }
   ],
   "verified": true,
-  "duration_ms": 10275,
+  "duration_ms": 11034,
   "engine": "valkey",
   "tool": "valkeyduet",
   "source_sha256": {
-    "bin/valkeyduet": "558b258b2a3e2b6850bc0c0c836a22eb75b88f1d7b92cb31d7659af1751aba92"
+    "bin/valkeyduet": "981f85c9663895773b8cd2bc89ea4d4c8ee40aecc7ed27260e777d248b6179c3"
   },
   "image_tag": "docker.io/valkey/valkey:9.2",
   "image_id": "sha256:80a99d0da7e6849533d851751302285eac5204ba06c24db3a3763e01eb4336aa",
