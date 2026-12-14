@@ -18,6 +18,19 @@ t01() { echo "== t01 start, join, and how long one write takes to reach the repl
   echo "  the two \`valkeyduet up\` commands took $T_UP_A ms (primary) and $T_UP_B ms (replica), python and container start included"
   check "status says HEALTHY on the primary" Va status
   check "status says HEALTHY on the replica" Vb status
+  local report probe_rc anchor
+  anchor=$(q a info commandstats | grep '^cmdstat_publish:' | cut -d, -f1)
+  report=$(Va check --json); probe_rc=$?
+  if [ "$probe_rc" = 0 ] && echo "$report" | python3 -c '
+import json, sys
+r = json.load(sys.stdin)
+sys.exit(0 if r["healthy"] and all(r["nodes"].values()) and not r["reasons"]
+         and r["metrics"]["lag_bytes"] >= 0 else 1)'; then
+    ok "read-only check reports both nodes and lag_bytes"
+  else bad "check --json: $report (rc=$probe_rc)"; fi
+  report=$(Vb check --prometheus); probe_rc=$?
+  [ "$probe_rc" = 0 ] && echo "$report" | grep -Fxq 'duet_healthy{tool="valkeyduet"} 1' && ok "healthy Prometheus sample" || bad "check --prometheus: $report"
+  [ -n "$anchor" ] && [ "$anchor" = "$(q a info commandstats | grep '^cmdstat_publish:' | cut -d, -f1)" ] && ok "check did not write a canary" || bad "check changed the canary"
   Va status | sed 's/^/  | /'
   j=$(Va status --json); c=$(inf a valkey_version)
   [ -n "$c" ] && [ "$(echo "$j" | jf this.version)" = "$c" ] && [ "$(echo "$j" | jf peer.version)" = "$(inf b valkey_version)" ] && ok "status shows the Valkey version of both nodes (A $c, B $(inf b valkey_version))" || bad "status --json versions: $j"
@@ -44,6 +57,16 @@ t01() { echo "== t01 start, join, and how long one write takes to reach the repl
   check "verify says IDENTICAL" Va verify --wait 30
   echo "repl-diskless-sync-delay 5" > "$WORK/delay.conf"
   fresh --extra-config "$WORK/delay.conf" || return
+  # An admin login failure is not evidence of a dead primary. The existing
+  # replication socket remains authenticated when a new login is refused.
+  q a acl setuser valkeyduet off >/dev/null
+  if [ "$(inf b master_link_status)" = up ]; then
+    out=$(Vb promote --accept-data-loss 2>&1); rc=$?
+    [ $rc = 1 ] && [ "$(role b)" = slave ] && ok "a live replication link vetoes a blind promote" || bad "unexpected promotion: $out"
+  else
+    bad "replication socket dropped before the probe"
+  fi
+  q a acl setuser valkeyduet on >/dev/null
   echo "  with Valkey's own default (repl-diskless-sync-delay 5) instead of valkeyduet's 0: replica \`up\` took $T_UP_B ms on an empty pair"
 }
 
@@ -133,9 +156,25 @@ t03() { echo "== t03 the primary is killed (SIGKILL) while a client writes"
   [ $rc = 0 ] && [ "$(role b)" = master ] && [ "$(q b set after-promote 1)" = OK ] && ok "promote --accept-data-loss: the replica is a primary and accepts writes ($(( $(ms) - t0 )) ms for the command, most of it the wait for the dead peer to answer)" || bad "promote (rc=$rc)"
 }
 
+# A network disconnect may leave the replication socket up until repl-timeout.
+# Model a fenced primary and wait for B to detect the outage before promotion.
+promote_disconnected() {
+  local i
+  for i in $(seq 30); do
+    if [ "$(inf b master_link_status)" = down ]; then
+      Vb promote --accept-data-loss >/dev/null && return 0
+      bad "promotion after isolation"
+      return 1
+    fi
+    sleep 1
+  done
+  bad "the replica did not detect link loss"
+  return 1
+}
+
 # look_inside FILE: load a snapshot from A's data volume in a scratch server; prints "KEYS EXISTS(only-a:1)"
 look_inside() {
-  $CT run --rm --name vd-look --entrypoint sh -v vd-a-data:/d:ro "$IMG" -c "cp /d/valkeyduet-backup/$1 /tmp/dump.rdb && cd /tmp && valkey-server --port 7000 --dir /tmp --save '' --daemonize yes --logfile /tmp/log >/dev/null && sleep 1 && echo \$(valkey-cli -p 7000 dbsize) \$(valkey-cli -p 7000 exists only-a:1)" 2>&1
+  $CT run --rm --network none --name vd-look --entrypoint sh -v vd-a-data:/d:ro "$IMG" -c "cp /d/valkeyduet-backup/$1 /tmp/dump.rdb && cd /tmp && valkey-server --port 7000 --dir /tmp --save '' --daemonize yes --logfile /tmp/log >/dev/null && sleep 1 && echo \$(valkey-cli -p 7000 dbsize) \$(valkey-cli -p 7000 exists only-a:1)" 2>&1
 }
 
 t04() { echo "== t04 the old primary comes back after a promote: two primaries, then rejoin"
@@ -145,11 +184,19 @@ t04() { echo "== t04 the old primary comes back after a promote: two primaries, 
   $P load --node a --seconds 30 --pipeline 100 --prefix w: --out "$WORK/t04.ack" > "$WORK/t04.json" &
   sleep 2; $CT kill -s KILL vd-a >/dev/null; wait; sleep 1
   lost=$($P present b w: "$WORK/t04.ack" | jf missing)
-  Vb promote --accept-data-loss >/dev/null 2>&1; fill b 30 new:
+  promote_disconnected || return; fill b 30 new:
   $CT start vd-a >/dev/null; $P until a 30 PONG ping >/dev/null
   [ "$(role a)" = master ] && [ "$(role b)" = master ] && ok "the old primary restarted as a primary: the pair has two primaries" || bad "roles: A=$(role a) B=$(role b)"
   out=$(Va status); rc=$?; echo "$out" | sed 's/^/  | /'
   [ $rc = 1 ] && echo "$out" | grep -q "BOTH NODES ARE PRIMARY" && ok "status names the problem" || bad "status with two primaries"
+  local degraded check_rc
+  degraded=$(Va check --json); check_rc=$?
+  if [ "$check_rc" = 1 ] && echo "$degraded" | python3 -c '
+import json, sys
+r = json.load(sys.stdin)
+sys.exit(0 if not r["healthy"] and "split_brain" in r["reasons"] else 1)'; then
+    ok "check reports split_brain"
+  else bad "expected split_brain: $degraded (rc=$check_rc)"; fi
   fill a 50 only-a:
   [ "$(q a exists only-a:1)" = 1 ] && [ "$(q b exists only-a:1)" = 0 ] && ok "the returned old primary accepts writes (50 written) and none of them reach the other node" || bad "writes on the old primary"
   ka=$(q a dbsize); kb=$(q b dbsize)
@@ -168,12 +215,12 @@ t04() { echo "== t04 the old primary comes back after a promote: two primaries, 
   echo "  -- the same after a partition instead of a crash (the old primary never stopped)"
   fresh || return
   fill a 1000 base:; same_offset 10
-  linkcut; Vb promote --accept-data-loss >/dev/null 2>&1; linkheal
+  linkcut; promote_disconnected || return; linkheal
   out=$(Va rejoin --yes --no-diff); rc=$?
   [ $rc = 0 ] && ok "no write on the old primary during the partition: $(echo "$out" | sed -n 's/^REJOINED: //p')" || bad "rejoin after partition (rc=$rc): $out"
   fresh || return
   fill a 1000 base:; same_offset 10
-  linkcut; Vb promote --accept-data-loss >/dev/null 2>&1; fill a 20 late:; linkheal
+  linkcut; promote_disconnected || return; fill a 20 late:; linkheal
   out=$(Va rejoin --yes --no-diff); rc=$?
   [ $rc = 0 ] && ok "20 writes on the old primary during the partition: $(echo "$out" | sed -n 's/^REJOINED: //p')" || bad "rejoin after partition with writes (rc=$rc): $out"
   [ "$(q a exists late:1)" = 0 ] && ok "those 20 writes are gone from the pair (they are in the snapshot)" || bad "late writes survived"
@@ -248,7 +295,7 @@ t06() { echo "== t06 --require-replica: the primary refuses writes when no repli
   linkheal; n=$($P until a 60 OK set t06 4) && echo "  writes accepted again $n ms after the link returned"
   wait_healthy
   $CT kill -s KILL vd-a >/dev/null; sleep 1
-  Vb promote --accept-data-loss 2>&1 | sed -n '/PROMOTED/,$p' | sed 's/^/  | /'
+  promote_disconnected || return
   out=$(q b set solo 1); case "$out" in NOREPLICAS*) ok "a promoted node that requires a replica refuses writes while it is alone";; *) bad "promoted node alone: $out";; esac
   Vb promote --accept-data-loss --solo 2>&1 | sed 's/^/  | /'
   [ "$(q b set solo 1)" = OK ] && ok "promote --solo lifts the requirement until the next restart" || bad "promote --solo"
@@ -303,7 +350,7 @@ t07() { echo "== t07 persistence traps: what the replica holds after the primary
   out=$($CT logs vd-a 2>&1 | grep -c "not starting")
   [ "$out" -ge 1 ] && [ "$(q b dbsize)" = 1000 ] && ok "the node refuses to start on a data directory without its role file (container state: $($CT inspect -f '{{.State.Status}}' vd-a)); the replica keeps its 1000 keys" || bad "wiped primary: log matches $out, B has $(q b dbsize) keys"
   $CT logs vd-a 2>&1 | grep valkeyduet | head -3 | sed 's/^/  | /'
-  Vb promote --accept-data-loss >/dev/null 2>&1; Va down >/dev/null; node_up a replica > "$WORK/up-a.out" 2>&1; rc=$?
+  promote_disconnected || return; Va down >/dev/null; node_up a replica > "$WORK/up-a.out" 2>&1; rc=$?
   [ $rc = 0 ] && [ "$(role a)" = slave ] && [ "$(q a dbsize)" = 1000 ] && ok "way out: promote the replica, then \`up --role replica\` on the wiped node; it copied the 1000 keys back" || bad "recovery: $(cat "$WORK/up-a.out")"
 }
 

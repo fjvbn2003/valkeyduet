@@ -190,8 +190,11 @@ down and the offset at which this replica stopped, says that writes after that
 offset are lost to the pair, and does nothing unless `--accept-data-loss` is
 given. Then it runs `REPLICAOF NO ONE` and `CONFIG REWRITE`.
 
-It refuses while the primary is reachable (`switch` is the lossless way),
-unless `--force`.
+It refuses while the primary is reachable or the replication connection
+still reports up. A failed administrator login alone cannot establish that
+the replication connection is down. `--force` bypasses the reachability
+checks. Even with that override, an incomplete or loading replica cannot
+take over. The role and process ID are read again before promotion.
 
 It cannot stop the old primary from coming back. There is no fencing: if the
 old primary's server is restarted, it starts as a primary, with its data, and
@@ -214,10 +217,13 @@ peer. Before it changes anything it shows what will be lost:
 Without `--yes` it stops there. With `--yes` it
 
 1. has Valkey write a snapshot (`BGSAVE`) and keeps it as
-   `/data/valkeyduet-backup/before-rejoin-<time>.rdb`. With
+   `/data/valkeyduet-backup/before-rejoin-<time>-<nonce>.rdb`. With
    `--persistence none` the file is moved rather than copied, because a node
    without persistence still loads a `dump.rdb` it finds at start (t07);
-2. runs `REPLICAOF peer` and `CONFIG REWRITE`;
+2. checks that the save counter advanced and the retained file passes
+   `valkey-check-rdb`, then rechecks both process IDs, histories and roles.
+   Only then does it run `REPLICAOF peer` and `CONFIG REWRITE`. A disconnected
+   replica also needs explicit confirmation before changing its upstream.
 3. waits for the link and reports whether the peer sent everything (full
    resync) or only the difference.
 

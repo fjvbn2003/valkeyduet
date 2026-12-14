@@ -7,7 +7,23 @@ While the version is 0.x, any release may change commands, options or output.
 
 ## [Unreleased]
 
-Nothing yet.
+### Added
+
+- Read-only `check` with JSON schema 1, Prometheus gauges and per-probe timeouts.
+  See the [operations guide](docs/operations.md) and [two-guest trial](test/results/operations.md).
+- Check roles, replication history and lag without writing a canary.
+  Set a byte ceiling with `--max-lag-bytes`.
+- A per-user operation lock prevents overlapping local changes to the same target.
+
+### Fixed
+
+- Refuse an incomplete replica or an active failover during a planned switch.
+  Report an unknown outcome when confirmation is lost. Attempt to persist
+  both role changes even if one connection fails.
+- Recheck before promotion and before replacing local data. Require a new,
+  validated RDB for rejoin. A preview leaves a disconnected replica untouched.
+- Publish complete Quadlet files atomically. Check container identity before
+  shutdown. `down` now fails when the runtime cannot confirm a stop.
 
 ## [0.1.0] - not tagged yet
 

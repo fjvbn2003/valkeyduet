@@ -1,0 +1,107 @@
+{
+  "start": "2026-12-14T16:27:16.603717+00:00",
+  "engine": "valkey",
+  "tool": "valkeyduet",
+  "switches": [
+    {
+      "writer": "a",
+      "wait_ms": 0,
+      "sent": 33281,
+      "acked": 33280,
+      "present_on_peer": 33280,
+      "missing_on_peer": 0,
+      "resync": "partial"
+    },
+    {
+      "writer": "b",
+      "wait_ms": 0,
+      "sent": 29120,
+      "acked": 29119,
+      "present_on_peer": 29119,
+      "missing_on_peer": 0,
+      "resync": "partial"
+    }
+  ],
+  "primary_stops": [
+    {
+      "writer": "a",
+      "wait_ms": 0,
+      "sent": 13001,
+      "acked": 13000,
+      "present_on_peer": 13000,
+      "missing_on_peer": 0,
+      "preview_unchanged": true,
+      "split_brain_detected": true,
+      "validated_rdb": true,
+      "converged": true
+    },
+    {
+      "writer": "b",
+      "wait_ms": 100,
+      "sent": 1218,
+      "acked": 1217,
+      "present_on_peer": 1217,
+      "missing_on_peer": 0,
+      "preview_unchanged": true,
+      "split_brain_detected": true,
+      "validated_rdb": true,
+      "converged": true
+    },
+    {
+      "writer": "a",
+      "wait_ms": 0,
+      "sent": 13460,
+      "acked": 13459,
+      "present_on_peer": 13459,
+      "missing_on_peer": 0,
+      "preview_unchanged": true,
+      "split_brain_detected": true,
+      "validated_rdb": true,
+      "converged": true
+    },
+    {
+      "writer": "b",
+      "wait_ms": 100,
+      "sent": 1354,
+      "acked": 1353,
+      "present_on_peer": 1353,
+      "missing_on_peer": 0,
+      "preview_unchanged": true,
+      "split_brain_detected": true,
+      "validated_rdb": true,
+      "converged": true
+    },
+    {
+      "writer": "a",
+      "wait_ms": 100,
+      "sent": 1535,
+      "acked": 1534,
+      "present_on_peer": 1534,
+      "missing_on_peer": 0,
+      "preview_unchanged": true,
+      "split_brain_detected": true,
+      "validated_rdb": true,
+      "converged": true
+    },
+    {
+      "writer": "b",
+      "wait_ms": 0,
+      "sent": 20865,
+      "acked": 20864,
+      "present_on_peer": 20864,
+      "missing_on_peer": 0,
+      "preview_unchanged": true,
+      "split_brain_detected": true,
+      "validated_rdb": true,
+      "converged": true
+    }
+  ],
+  "source_sha256": "558b258b2a3e2b6850bc0c0c836a22eb75b88f1d7b92cb31d7659af1751aba92",
+  "rtt_ms": {
+    "min": 1.095,
+    "average": 1.299,
+    "max": 1.797,
+    "mdev": 0.252
+  },
+  "end": "2026-12-14T16:29:44.453906+00:00"
+}

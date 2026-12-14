@@ -71,11 +71,11 @@ Memory, as the runtime reported it once during t01 with 200001 small keys
 loaded: 75.67MB and 62.89MB for the two containers on x86_64
 (`podman stats`), 73.5MiB and 65.43MiB on arm64 (`docker stats`).
 
+A [later two-VM run](two-host-test.md) covers planned and unplanned
+changes of primary over a real link. The numbers in t03 below are from one host.
+
 ## Not measured
 
-- Two real machines with a real network between them. All replication delays
-  and the loss counts of t03 belong to one machine
-  ([what such a test needs](two-host-test.md)).
 - A reboot or power loss of a host. The scenarios stop or kill containers.
 - Podman on macOS, and the Quadlet unit on arm64. Docker on Linux ran only in
   CI: the checks passed there, and no time on this page comes from it.

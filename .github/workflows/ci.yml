@@ -36,6 +36,9 @@ jobs:
       - name: Syntax and ShellCheck
         run: make lint STRICT=1
 
+      - name: Offline regression tests
+        run: make unit
+
   scenarios:
     name: scenarios (${{ matrix.runtime }})
     runs-on: ubuntu-24.04

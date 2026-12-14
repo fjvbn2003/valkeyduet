@@ -1,17 +1,14 @@
 # valkeyduet
 
-서버 두 대로 돌리는 Valkey 입니다. 한 대가 primary, 다른 한 대가 replica 이고,
-둘의 역할은 명령 한 줄로 바꿉니다. 세 번째 노드도, Sentinel 도, 공유 볼륨도, 가상
-IP 도 쓰지 않습니다. Podman(rootless)이나 Docker 만 있으면 됩니다.
+[![CI](https://github.com/fjvbn2003/valkeyduet/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/fjvbn2003/valkeyduet/actions/workflows/ci.yml)
 
-온프레미스에 서버가 두 대뿐이고, 거기서 Kubernetes 를 쓸 수 없고, 가진 것이
-Podman 이나 Docker 뿐인 운영자를 위해 만들었습니다. 이미지를 받아 올 레지스트리가
-없는 경우도 염두에 두었습니다.
+[English](README.md) · [빠른 시작](#빠른-시작) · [모니터링과 복구](docs/operations.ko.md) · [통신 단절 실험](https://github.com/fjvbn2003/duet-lab/blob/main/README.ko.md) · [두 VM 시험 결과](test/results/operations.md)
 
-서버마다 Valkey 를 컨테이너 하나로 띄웁니다. 한쪽이 쓰기를 받고, 다른 쪽은 Valkey
-에 들어 있는 복제 기능으로 사본을 유지합니다. 어느 쪽이 primary 인지는 valkeyduet
-이 정하지 않습니다. 사람이 명령 한 줄로 정하고, 도구는 그 명령이 안전하게 끝나도록
-돕습니다.
+**Valkey 서버 두 대에서 언제 쓰기 역할을 넘길지 직접 결정합니다.**
+정기 점검에는 `switch`를 사용하고, 장애 시에는 수동 승격 전에 데이터 유실 위험을
+확인합니다. 이전 프라이머리를 다시 연결할 때 사라질 키도 미리 볼 수 있습니다.
+Podman 또는 Docker에 프라이머리 한 대와 복제본 한 대를 둡니다.
+Sentinel이나 세 번째 투표 노드가 없고 자동으로 승격하지 않습니다.
 
 > **먼저 읽어 주십시오.**
 >
@@ -28,9 +25,9 @@ Podman 이나 Docker 뿐인 운영자를 위해 만들었습니다. 이미지를
 >   `--require-replica` 를 켜고 단절과 kill 사이를 15초로 둔 경우에는 확인 응답을
 >   받은 쓰기 2019건과 1482건이 사라졌습니다. 회선이 멀쩡한 상태에서
 >   primary 를 죽였을 때는 두 호스트 모두 8번의 실행에서 없어진 확인 응답
->   쓰기가 없었습니다(확인 응답 557902건, 67114건). 이것은 replica 가 1 ms 도
->   안 되는 거리에 있는 시험 장치의 결과이지 보장이 아닙니다. 실제 서버 두 대
->   사이에서는 그 틈이 더 넓고, 그 값은 미실측입니다.
+>   쓰기가 없었습니다(확인 응답 557902건, 67114건). [VM 두 대 시험](docs/two-host-test.md)에서도
+>   정상 연결 중 primary를 여섯 번 중지했을 때 확인 응답을 받은 키가 모두 남았습니다.
+>   다른 네트워크와 부하에서는 유실될 수 있습니다.
 > - **`promote` 뒤에 돌아온 옛 primary 는 여전히 primary 로 동작합니다.** 막아
 >   주는 격리(fencing)가 없습니다. `rejoin` 은 그 노드를 replica 로 바꾸면서 그
 >   노드에만 있던 것을 버립니다. 스냅샷은 남기지만 다시 합쳐 주지는 않습니다.
@@ -57,7 +54,7 @@ valkeyduet 은 파이썬 파일 하나(표준 라이브러리만 사용)이고, 
 - 관련된 모든 것의 버전을 출력합니다. 도구, 런타임, 이미지와 그 digest,
   서버입니다(`version`).
 
-[English](README.md) · [서버 두 대, 처음부터 끝까지(영문)](examples/README.md) · [설계 노트](docs/design.md) · [실측한 시나리오](docs/scenarios.md) · [변경 이력](CHANGELOG.md)
+[서버 두 대, 처음부터 끝까지(영문)](examples/README.md) · [설계 노트](docs/design.md) · [실측한 시나리오](docs/scenarios.md) · [변경 이력](CHANGELOG.md)
 
 상태: 실험 단계(0.1.0, [변경 이력](CHANGELOG.md))입니다. Valkey 9.2.2 를 호스트
 두 곳에서 실측했고, 두 곳 모두 두 노드가 한 대 안의 컨테이너입니다. Rocky Linux
@@ -65,8 +62,9 @@ valkeyduet 은 파이썬 파일 하나(표준 라이브러리만 사용)이고, 
 29.7.2 입니다. 시나리오는 이 저장소의 CI 에서도 돕니다. GitHub 이 제공하는 Ubuntu
 러너에서 Docker 와 rootless Podman 으로 한 번씩입니다. 정확한 버전과 이미지
 digest, 로그는 [실측 환경](#실측-환경)에 있습니다.
-실제 서버 두 대 사이에서는 재지 못했습니다([잰 것과 재지 못한
-것](docs/scenarios.md), [서버 두 대 시험에 필요한 것](docs/two-host-test.md)).
+[VM 두 대를 쓴 후속 시험](docs/two-host-test.md)에서는 쓰기 도중 양방향 전환,
+주 서버 강제 종료 여섯 번, 양쪽이 동시에 주 서버가 된 상태의 감지와
+스냅샷을 검증한 뒤 재합류하는 과정까지 확인했습니다.
 라이선스는 [MIT No Attribution](LICENSE) 입니다.
 
 ## 왜 Sentinel 이나 Valkey Cluster 가 아닌가
@@ -182,6 +180,23 @@ x86_64 호스트에서 쟀습니다(t11). 만들어진 유닛을 systemd 가 띄
 primary 를 따라갔으며, 그 노드를 상대로 `switch` 와 `verify` 가 동작했습니다.
 유닛을 켜 둔 채 호스트를 재부팅하는 경우는 미실측입니다.
 
+## 운영 상태 확인
+
+설정이 끝나면 주기적인 점검에는 읽기 전용 `check`를 사용합니다.
+역할과 복제 ID, 연결 및 오프셋 차이를 확인합니다. `status`는 기본적으로 실제 쓰기를 시도합니다.
+
+```sh
+bin/valkeyduet check --json
+bin/valkeyduet check --prometheus --max-lag-bytes 1048576
+```
+
+정상은 종료 코드 0, 이상 감지는 1입니다. 위 기준값은 예시입니다.
+관리자 접속에 실패해도 복제 연결은 살아 있을 수 있습니다. 승격을 결정하기 전에 이전 프라이머리를 격리합니다.
+
+[운영 가이드](docs/operations.ko.md)에서 지표와 복구 순서를 확인하거나
+[Duet Lab](https://github.com/fjvbn2003/duet-lab/blob/main/README.ko.md)에서
+`./duet-lab run valkey --report replay.html`로 임시 노드 두 대의 통신 단절을 재현할 수 있습니다.
+
 ## 명령
 
 모든 명령은 노드에서 실행하고, 그 노드의 컨테이너(`--name`, 기본값
@@ -193,6 +208,7 @@ primary 를 따라갔으며, 그 노드를 상대로 `switch` 와 `verify` 가 �
 | `up --role primary\|replica --peer HOST[:PORT] --secret-file F` | 이 노드의 컨테이너를 띄웁니다. `--dry-run` 은 `podman run` 이나 `docker run` 줄만 출력합니다. |
 | `quadlet ...` | 같은 컨테이너를 Podman Quadlet 유닛으로 씁니다. |
 | `down` | 컨테이너를 멈추고 지웁니다. 데이터와 설정은 남습니다. |
+| `check [--json] [--max-lag-bytes N]` | 읽기 전용 복제 상태 점검. `--prometheus` 출력도 지원합니다. |
 | `status [--json]` | 두 노드의 역할과 Valkey 버전, 복제 연결, replica 가 뒤처진 바이트 수, 카나리아가 replica 에 닿는 시간. 정상이면 종료 코드 0, 아니면 1. |
 | `switch` | Valkey 의 `FAILOVER` 로 역할을 계획적으로 맞바꿉니다. 두 노드가 모두 살아 있어야 합니다. 어느 쪽에서 실행해도 됩니다. |
 | `promote --accept-data-loss [--solo]` | primary 가 사라졌을 때 이 replica 를 primary 로 올립니다. 옵션이 없으면 무엇을 잃을 수 있는지만 설명합니다. |
@@ -296,7 +312,7 @@ Nothing changed. Run again with --yes to keep a snapshot of this node and rejoin
 ```
 
 `--yes` 를 주면 노드가 스냅샷을
-`/data/valkeyduet-backup/before-rejoin-<시각>.rdb` 로 남긴 다음 상대를 따라갑니다.
+`/data/valkeyduet-backup/before-rejoin-<시각>-<임의값>.rdb` 로 남긴 다음 상대를 따라갑니다.
 자기 데이터는 상대 것으로 바뀝니다. 호스트마다 잰 세 경우(옛 primary 를 죽였다가
 다시 띄운 경우, 회선만 끊기고 옛 primary 에 쓰기가 없었던 경우, 회선이 끊긴 동안
 옛 primary 에 20건을 쓴 경우) 모두 상대가 전체 사본을 보냈고(full resync), 버려진
@@ -335,8 +351,9 @@ primary 가 어떻게 하느냐입니다. 숫자는 모두 두 릴리스 실행�
 1480~1666건에서 683~809건으로 떨어졌습니다.
 
 회선이 멀쩡할 때의 결과는 한 대짜리 시험 장치가 보여 줄 수 있는 값입니다.
-replica 가 1 ms 도 안 되는 거리에 있기 때문입니다. 실제 서버 두 대 사이
-네트워크에서는 그 틈이 더 넓습니다. 그 값은 미실측입니다.
+replica가 1 ms도 안 되는 거리에 있기 때문입니다. [VM 두 대 시험](docs/two-host-test.md)에서도
+연결이 정상일 때 여섯 차례 강제 종료 후 확인한 키는 모두 남았습니다.
+지연이 길거나 통신이 끊기면 결과가 달라질 수 있습니다.
 
 ## 영속성
 
@@ -481,11 +498,9 @@ server     Valkey 9.2.2
   경고합니다. 다만 두 프로세서 종류 사이로 파일을 옮겨 본 적이 없어서 그 경고는
   미실측입니다. Docker 가 만든 파일을 Podman 에 올리는 경우와 그 반대도
   미실측입니다.
-- **미실측:** 실제 네트워크로 이어진 실제 서버 두 대, 호스트의 재부팅이나 전원
-  차단, macOS 의 Podman, arm64 의 Quadlet, CI 밖에서 리눅스의 Docker(CI 에서는
-  검사가 통과했고 시간은 가져오지 않았습니다), 9.2.2 가 아닌
-  Valkey 버전과 Redis, 작은 키 200001개(Valkey 가 알려 주는 메모리로 35.44M)보다 큰 데이터, 1mb 경우 말고 다른
-  backlog 초과, TLS, 노드 사이 시계 차이.
+- **추가 검증이 필요한 범위**는 전원 차단, macOS의 Podman, arm64의
+  Quadlet, Valkey 9.2.2 이외의 버전, Redis, 더 큰 데이터, TLS와 시계 차이입니다.
+  [시험 범위](docs/two-host-test.md)를 참고하십시오.
 
 ## 개발
 

@@ -17,9 +17,12 @@ It talks to Valkey only through `valkey-cli` inside the container
 Python 3.6+ standard library only.
 """
 import argparse
+import contextlib
+import fcntl
 import concurrent.futures
 import hashlib
 import json
+import math
 import os
 import re
 import secrets
@@ -28,6 +31,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import uuid
 
@@ -312,8 +316,23 @@ def both(fn, args, *rest):
 def facts(args, where, timeout=15):
     """What INFO says about a node, reduced to what this tool decides on."""
     text = ask(args, where, "INFO", timeout=timeout)
+    if not isinstance(text, str):
+        raise VkError(where, "missing INFO response")
+    try:
+        return parse_facts(where, text)
+    except (ValueError, IndexError):
+        raise VkError(where, "invalid replication information from INFO")
+
+
+def parse_facts(where, text):
     i = dict(ln.split(":", 1) for ln in text.splitlines() if ":" in ln and not ln.startswith("#"))
-    f = {"role": "primary" if i.get("role") == "master" else "replica",
+    if (i.get("role") not in ("master", "slave") or not i.get("run_id") or not i.get("master_replid")
+            or not i.get("master_repl_offset") or i.get("loading") not in ("0", "1")
+            or (i["role"] == "slave" and (i.get("master_link_status") not in ("up", "down")
+                                           or i.get("master_sync_in_progress") not in ("0", "1")
+                                           or not i.get("slave_repl_offset")))):
+        raise VkError(where, "incomplete replication information from INFO")
+    f = {"role": "primary" if i["role"] == "master" else "replica",
          "version": i.get("valkey_version") or i.get("redis_version", "?"),
          "run_id": i.get("run_id", ""), "loading": i.get("loading") == "1",
          "keys": sum(int(v.split(",")[0].split("=")[1]) for k, v in i.items() if re.match(r"^db\d+$", k)),
@@ -381,6 +400,95 @@ def roles(me, peer):
     if me["role"] == "replica" and peer["role"] == "primary":
         return peer, me, "peer"
     return None, None, None
+
+
+# ---------------------------------------------------------------- read-only monitoring
+
+METRIC_HELP = {
+    "lag_bytes": "Primary replication offset minus replica offset in bytes, floored at zero.",
+    "local_primary": "Whether this node is the primary.",
+}
+
+
+def gauge(name, description):
+    print("# HELP %s %s" % (name, description))
+    print("# TYPE %s gauge" % name)
+
+
+def check_result(args, nodes, reasons, **metrics):
+    """Only fixed identifiers and numeric measurements may cross this boundary."""
+    tool = "valkeyduet"
+    reasons = sorted(set(reasons))
+    healthy = not reasons and all(nodes.values())
+    if args.json:
+        print(json.dumps({"schema": 1, "tool": tool, "healthy": healthy, "nodes": nodes,
+                          "reasons": reasons, "metrics": metrics}, sort_keys=True))
+    elif args.prometheus:
+        gauge("duet_healthy", "Whether both probes passed all configured replication checks.")
+        print('duet_healthy{tool="%s"} %d' % (tool, healthy))
+        gauge("duet_node_up", "Whether the node answered the read-only probe.")
+        for node, up in sorted(nodes.items()):
+            print('duet_node_up{tool="%s",node="%s"} %d' % (tool, node, up))
+        if reasons:
+            gauge("duet_fault", "An active fault reported by the replication check.")
+        for reason in reasons:
+            print('duet_fault{tool="%s",reason="%s"} 1' % (tool, reason))
+        for key, value in sorted(metrics.items()):
+            name = "duet_%s_%s" % (tool, key)
+            gauge(name, METRIC_HELP[key])
+            print("%s %s" % (name, value))
+    else:
+        print("HEALTHY" if healthy else "DEGRADED " + " ".join(reasons))
+        if metrics:
+            print(" ".join("%s=%s" % item for item in sorted(metrics.items())))
+    return 0 if healthy else 1
+
+
+def check_limit(value):
+    if not re.fullmatch(r"[0-9]{1,18}", value):
+        raise argparse.ArgumentTypeError("expected a nonnegative integer of at most 18 digits")
+    return int(value)
+
+
+def check_facts(args, where):
+    try:
+        f = facts(args, where, timeout=args.timeout)
+        if f["run_id"] and f["replid"] and f["offset"] >= 0:
+            return f
+    except (VkError, OSError, ValueError, AttributeError, TypeError, IndexError):
+        pass
+    return None
+
+
+def cmd_check(args):
+    me, peer = both(check_facts, args)
+    nodes = {"local": bool(me), "peer": bool(peer)}
+    faults = [side + "_unavailable" for side, up in nodes.items() if not up]
+    if faults:
+        return check_result(args, nodes, faults)
+    if me["run_id"] == peer["run_id"]:
+        return check_result(args, nodes, ["node_identity"])
+    primary, replica, where = roles(me, peer)
+    if not primary:
+        return check_result(args, nodes, ["split_brain" if me["role"] == "primary" else "no_primary"])
+    metrics = {"local_primary": int(where == "local")}
+    if primary["loading"] or replica["loading"] or replica["syncing"]:
+        faults.append("synchronizing")
+    if primary["failover"] != "no-failover":
+        faults.append("failover_in_progress")
+    if primary["require_replica"] and primary["good_replicas"] < 1:
+        faults.append("writes_blocked")
+    online = [r for r in primary["replicas"] if r["state"] == "online"]
+    if len(online) != 1 or replica["link"] != "up":
+        faults.append("link_down")
+    if primary["replid"] != replica["replid"]:
+        faults.append("replication_id_mismatch")
+    elif replica["link"] == "up" and not replica["syncing"]:
+        lag = max(0, primary["offset"] - replica["offset"])
+        metrics["lag_bytes"] = lag
+        if args.max_lag_bytes is not None and lag > args.max_lag_bytes:
+            faults.append("lag_exceeded")
+    return check_result(args, nodes, faults, **metrics)
 
 
 # ---------------------------------------------------------------- status
@@ -581,6 +689,10 @@ def cmd_switch(args):
     if not pri:
         die("a switch needs one primary and one replica; both nodes are %s. See `valkeyduet status`"
             % ("primaries" if me["role"] == "primary" else "replicas"), 1)
+    if pri["run_id"] == rep["run_id"] or pri["loading"] or rep["loading"] or rep["syncing"]:
+        die("need two distinct, fully loaded nodes to switch. See `valkeyduet check`", 1)
+    if pri["failover"] != "no-failover":
+        die("a failover is already in progress. Check both nodes before retrying", 1)
     if rep["link"] != "up" or rep["replid"] != pri["replid"]:
         die("the replica is not following the primary right now; see `valkeyduet status`", 1)
     online = [r for r in pri["replicas"] if r["state"] == "online"]
@@ -595,41 +707,64 @@ def cmd_switch(args):
         die("the primary knows the replica as %s:%d, and from here that address does not lead to the replica.\n"
             "  Start each node with --announce HOST:PORT, the address the other node reaches it at." % (host, port), 1)
     behind = max(0, pri["offset"] - rep["offset"])
-    a, b = Session(args, where), Session(args, "peer" if where == "local" else "local")   # a: primary, b: replica
-    a.q("PING")
-    b.q("PING")
+    other = "peer" if where == "local" else "local"
+    with contextlib.closing(Session(args, where)) as a, contextlib.closing(Session(args, other)) as b:
+        if a.q("PING") != "PONG" or b.q("PING") != "PONG":
+            die("cannot confirm both nodes are ready to switch", 1)
+        try:
+            return switch_connected(args, a, b, where, host, port, behind, rep)
+        except VkError as e:
+            # The request may have reached the server even if the reply never reached us.
+            say("Switch outcome unknown (%s). Run `valkeyduet check` on both nodes before retrying or routing writes. "
+                "Role changes may need to be saved before a restart." % e)
+            return 1
+
+
+def switch_connected(args, a, b, where, host, port, behind, rep):
     t0 = time.monotonic()
     r = a.q("FAILOVER", "TO", host, str(port), "TIMEOUT", str(int(args.timeout * 1000)))
-    if r != "OK":
+    if isinstance(r, Err):
         die("the primary refused: %s" % r, 1)
+    if r != "OK":
+        raise VkError(where, "unexpected reply to FAILOVER")
 
     def state():
         ia, ib = a.q("INFO", "replication") or "", b.q("INFO", "replication") or ""
-        if "role:slave" in ia and "role:master" in ib:
+        if not isinstance(ia, str) or not isinstance(ib, str):
+            raise VkError(where, "invalid replication status")
+        left, right = ia.splitlines(), ib.splitlines()
+        if "role:slave" in left and "role:master" in right:
             return "done"
-        if "role:master" in ia and "master_failover_state:no-failover" in ia:
+        if "role:master" in left and "master_failover_state:no-failover" in left and "role:slave" in right:
             return "aborted"
         return None
-    try:
-        st, el = wait_for(state, args.timeout + 10, 0.005)
-    except VkError as e:
-        st, el = "lost contact (%s)" % e.msg, time.monotonic() - t0
+
+    st, el = wait_for(state, args.timeout + 10, 0.005)
     if st != "done":
-        say("NOT SWITCHED (%s) after %.0f ms. The roles are unchanged; the replica did not catch up within %g s."
-            % (st or "no result", el * 1000, args.timeout))
+        label = "Switch aborted" if st == "aborted" else "Switch outcome unknown"
+        say("%s after %.0f ms. Run `valkeyduet check` on both nodes before retrying or routing writes."
+            % (label, el * 1000))
         return 1
     ms = (time.monotonic() - t0) * 1000
     # Both nodes write their new role to their data directory, so a restart does not undo the switch.
     saved = []
     for s, text in ((a, "old primary"), (b, "new primary")):
-        r = s.q("CONFIG", "REWRITE")
+        try:
+            r = s.q("CONFIG", "REWRITE")
+        except VkError as e:
+            # A dead session must not prevent the *other* node from saving its role.
+            r = str(e)
         saved.append(r == "OK")
         if r != "OK":
             say("WARNING: the %s could not save its new role (%s). If it restarts it returns in its old role." % (text, r))
+    if not all(saved):
+        say("The roles changed in memory. Run `valkeyduet check` on both nodes and confirm persistence before restart.")
+        return 1
     up, el = wait_for(lambda: "master_link_status:up" in (a.q("INFO", "replication") or ""), args.wait, 0.02)
-    a.close()
-    b.close()
     now = facts(args, "peer" if where == "local" else "local")
+    if now["role"] != "primary" or now["run_id"] != rep["run_id"]:
+        say("The target process or role changed. Run `valkeyduet check` on both nodes before routing writes.")
+        return 1
     kind = ("partial resync" if now["sync_partial_ok"] > rep["sync_partial_ok"] else
             "FULL resync" if now["sync_full"] > rep["sync_full"] else "resync kind unknown")
     say("switched in %.0f ms: %s is now the primary (it was %d bytes behind when the switch began)"
@@ -638,7 +773,7 @@ def cmd_switch(args):
         say("the old primary follows it again after %.0f ms (%s)" % (ms + el * 1000, kind))
     else:
         say("WARNING: the old primary has not connected to the new primary within %g s; see `valkeyduet status`" % args.wait)
-    return 0 if up and all(saved) else 1
+    return 0 if up else 1
 
 
 # ---------------------------------------------------------------- promote
@@ -653,9 +788,14 @@ def cmd_promote(args):
             say("this node is already a primary; nothing to do")
         return 0
     peer, why_peer = try_facts(args, "peer", timeout=6)
-    if peer and peer["role"] == "primary" and not args.force:
-        die("the primary is reachable. `valkeyduet switch` changes roles without losing a write.\n"
+    # A failed administrative connection (for instance, a rotated password)
+    # does not invalidate the replica's live replication socket.
+    if not args.force and peer and peer["role"] == "primary":
+        die("the primary is reachable. Use `valkeyduet switch` for a planned change.\n"
             "  (--force promotes anyway and leaves two primaries.)", 1)
+    if not args.force and me["link"] == "up":
+        die("the replication link still reports up. Check peer access. If the primary has been "
+            "isolated, wait for the replica to detect the disconnection before retrying.", 1)
     say("this node: %s" % describe(me))
     say("the primary: %s" % ("reachable, %s" % describe(peer) if peer else "unreachable (%s)" % why_peer))
     if me["link"] == "up":
@@ -668,6 +808,13 @@ def cmd_promote(args):
     if not args.accept_data_loss:
         say("Nothing changed. Run again with --accept-data-loss to promote this node.")
         return 1
+    current = facts(args, "local")
+    if current["role"] != "replica" or current["run_id"] != me["run_id"]:
+        die("the local role or process changed. Check both nodes before promoting.", 1)
+    if current["loading"] or current["syncing"]:
+        die("the replica is still loading or synchronizing. Wait for a complete copy before promoting.", 1)
+    if not args.force and current["link"] == "up":
+        die("the replication link came back. Use `valkeyduet switch` for a planned change.", 1)
     ask(args, "local", "REPLICAOF", "NO", "ONE")
     ask(args, "local", "CONFIG", "REWRITE")
     say("PROMOTED: this node is now the primary")
@@ -687,26 +834,42 @@ def cmd_promote(args):
 
 def backup(args, env):
     """Have Valkey write a snapshot and keep a copy of it in the data directory. Returns (path, bytes)."""
-    before = ask(args, "local", "LASTSAVE")
+    def persistence():
+        text = ask(args, "local", "INFO", "persistence")
+        return dict(ln.split(":", 1) for ln in text.splitlines() if ":" in ln)
+
+    # LASTSAVE has one-second resolution. A successful save may have the same
+    # timestamp as its predecessor. Require a new completed save on this process.
+    before = persistence().get("rdb_saves", "")
+    if not before.isdigit():
+        die("cannot read the RDB save counter. Rejoin stopped.", 1)
     r = ask(args, "local", "BGSAVE")
-    if "started" not in str(r) and "in progress" not in str(r):
+    if "started" not in str(r):
         die("could not start a snapshot: %s" % r, 1)
 
     def done():
-        i = ask(args, "local", "INFO", "persistence")
-        return "rdb_bgsave_in_progress:0" in i and ask(args, "local", "LASTSAVE") != before
+        info = persistence()
+        counter = info.get("rdb_saves", "")
+        if info.get("rdb_bgsave_in_progress") == "0":
+            if info.get("rdb_last_bgsave_status") != "ok":
+                die("the snapshot failed. Rejoin stopped.", 1)
+            return counter.isdigit() and int(counter) > int(before)
+        return False
+
     ok, _ = wait_for(done, args.wait, 0.2)
-    if not ok or "rdb_last_bgsave_status:ok" not in ask(args, "local", "INFO", "persistence"):
-        die("the snapshot did not finish; this node was not changed", 1)
-    path = "%s/before-rejoin-%s.rdb" % (BACKUPS, time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()))
+    if not ok:
+        die("the snapshot did not finish. Rejoin stopped.", 1)
+    path = "%s/before-rejoin-%s-%s.rdb" % (BACKUPS, time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()),
+                                            secrets.token_hex(6))
     # Without persistence the snapshot must not stay where Valkey looks at start: a node started with
     # `save ""` still loads a dump.rdb it finds, and old data would come back. So move it, do not copy it.
     how = "mv" if env.get("PERSISTENCE") == "none" else "cp"
     p = subprocess.run([args.runtime, "exec", args.name, "sh", "-c",
-                        'umask 077; mkdir -p "$1" && $3 /data/dump.rdb "$2" && chown valkey "$1" "$2" 2>/dev/null; '
+                        'umask 077; mkdir -p "$1" && test ! -e "$2" && "$3" /data/dump.rdb "$2" && '
+                        'chmod 600 "$2" && chown valkey "$1" "$2" && valkey-check-rdb "$2" >/dev/null 2>&1 && '
                         'wc -c < "$2"', "sh", BACKUPS, path, how], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    if p.returncode != 0 or not p.stdout.strip().isdigit():
-        die("could not copy the snapshot to %s: %s; this node was not changed" % (path, why(p)), 1)
+    if p.returncode != 0 or not p.stdout.strip().isdigit() or int(p.stdout.strip()) <= 0:
+        die("could not save and validate %s: %s. Rejoin stopped." % (path, why(p)), 1)
     return path, int(p.stdout.strip())
 
 
@@ -718,31 +881,39 @@ def cmd_rejoin(args):
         die("the peer is unreachable (%s); there is nothing to rejoin" % why_peer, 1)
     if peer["role"] != "primary":
         die("the peer is a replica, not a primary. See `valkeyduet status`", 1)
-    if me["role"] == "replica":
-        if me["link"] == "up" and me["replid"] == peer["replid"]:
-            say("this node already follows the peer; nothing to do")
-            return 0
-        say("this node is a replica whose link is down (for %d s); pointing it at the peer again" % me["down_for"])
+    if me["run_id"] == peer["run_id"]:
+        die("the peer is this process. Correct the peer address before rejoining.", 1)
+    if me.get("loading") or me.get("syncing") or peer.get("loading"):
+        die("a node is still loading or synchronizing. Wait for a complete copy before rejoining.", 1)
+    if me["role"] == "replica" and me["link"] == "up" and me["replid"] == peer["replid"]:
+        say("this node already follows the peer; nothing to do")
+        return 0
+    say("this node: %s" % describe(me))
+    say("the peer:  %s" % describe(peer))
+    if me["replid"] in (peer["replid2"], peer["replid"]) and peer["second_offset"] > 0:
+        extra = me["offset"] - (peer["second_offset"] - 1)
+        say("Both come from the same history. This node holds %d bytes of changes the peer never received."
+            % max(0, extra))
     else:
-        say("this node: %s" % describe(me))
-        say("the peer:  %s" % describe(peer))
-        if me["replid"] in (peer["replid2"], peer["replid"]) and peer["second_offset"] > 0:
-            extra = me["offset"] - (peer["second_offset"] - 1)
-            say("Both come from the same history. This node holds %d bytes of changes the peer never received."
-                % max(0, extra))
-        else:
-            say("The two histories cannot be lined up by position (this node loaded its data from disk after a restart).")
-        if not args.no_diff:
-            res = compare(args)
-            say("Compared key by key: %d keys exist only on this node, %d keys differ, %d keys exist only on the peer."
-                % (len(res["only_here"]), len(res["differ"]), len(res["only_peer"])))
-            print_diff(dict(res, only_peer=[]), args.limit)
-        say("Becoming a replica replaces everything on this node with the peer's data.")
-        if not args.yes:
-            say("Nothing changed. Run again with --yes to keep a snapshot of this node and rejoin.")
-            return 1
-        path, size = backup(args, env)
-        say("snapshot of this node kept at %s (%d bytes) in its data directory" % (path, size))
+        say("The two histories cannot be lined up by position (this node loaded its data from disk after a restart).")
+    if not args.no_diff:
+        res = compare(args)
+        say("Compared key by key: %d keys exist only on this node, %d keys differ, %d keys exist only on the peer."
+            % (len(res["only_here"]), len(res["differ"]), len(res["only_peer"])))
+        print_diff(dict(res, only_peer=[]), args.limit)
+    say("Becoming a replica replaces everything on this node with the peer's data.")
+    if not args.yes:
+        say("Nothing changed. Run again with --yes to keep a snapshot of this node and rejoin.")
+        return 1
+    path, size = backup(args, env)
+    say("snapshot of this node kept at %s (%d bytes) in its data directory" % (path, size))
+    # The comparison and snapshot can take minutes. Do not follow a different
+    # process or a demoted node based on the roles we saw at the start.
+    for side, previous in (("local", me), ("peer", peer)):
+        current = facts(args, side)
+        if (current.get("loading") or current.get("syncing") or
+                any(current[k] != previous[k] for k in ("run_id", "role", "replid"))):
+            die("the %s process or replication history changed. Check both nodes before rejoining." % side, 1)
     t0 = time.monotonic()
     ask(args, "local", "REPLICAOF", env["PEER_HOST"], env["PEER_PORT"])
     ask(args, "local", "CONFIG", "REWRITE")
@@ -756,6 +927,8 @@ def cmd_rejoin(args):
             % (env["PEER_HOST"], env["PEER_PORT"], args.wait))
         return 1
     after = facts(args, "peer")
+    if after["run_id"] != peer["run_id"] or after["role"] != "primary" or now["replid"] != after["replid"]:
+        die("the peer or replication history changed while rejoining. Check both nodes.", 1)
     kind = ("partial resync" if after["sync_partial_ok"] > peer["sync_partial_ok"] else
             "full resync" if after["sync_full"] > peer["sync_full"] else "resync kind unknown")
     say("REJOINED: this node follows %s:%s (%s, %d keys, link up after %.0f ms)"
@@ -780,11 +953,26 @@ def split_addr(text, what):
     return host, port
 
 
-def write_private(path, text, mode=0o600):
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
-    with os.fdopen(fd, "w") as f:
-        f.write(text)
-    os.chmod(path, mode)
+def write_private(path, text):
+    """Publish complete files only. A failed write leaves the previous inode intact."""
+    parent = os.path.dirname(os.path.abspath(path))
+    fd, tmp = tempfile.mkstemp(dir=parent, prefix=".duet-")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            os.fchmod(f.fileno(), 0o600)
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+        tmp = None
+        directory = os.open(parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
+    finally:
+        if tmp is not None:
+            os.unlink(tmp)
 
 
 def node_conf(args, admin, secret, extra):
@@ -962,11 +1150,56 @@ def cmd_up(args):
     return report_start(args, t0, state)
 
 
+def stop_container(runtime, name, grace, remove=True):
+    """Confirm identity and shutdown. An unavailable runtime is not evidence of a stopped node."""
+    def call(*cmd):
+        try:
+            return subprocess.run([runtime] + list(cmd), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                  stderr=subprocess.PIPE, timeout=grace + 60)
+        except (OSError, subprocess.TimeoutExpired):
+            die("cannot confirm %s stopped. Check %s before continuing" % (name, runtime), 1)
+
+    def inspect(target):
+        p = call("container", "inspect", target)
+        if p.returncode:
+            # Treat a missing name as an idempotent stop only when the runtime
+            # can list its containers and the name really is absent.
+            listing = call("container", "ls", "-a", "--format", "{{.Names}}")
+            if listing.returncode == 0 and name not in listing.stdout.decode("utf-8", "replace").splitlines():
+                return None
+            die("cannot inspect %s. Check the runtime and any systemd unit before continuing" % name, 1)
+        try:
+            info = json.loads(p.stdout.decode())[0]
+            cid = info["Id"]
+            mounts = {m["Destination"] for m in info["Mounts"]}
+            matches = {CONF, "/data"} <= mounts
+            if matches and info["Name"].lstrip("/") == name and re.fullmatch("[a-f0-9]{64}", cid):
+                return cid, info["State"]["Status"]
+        except (ValueError, IndexError, KeyError, TypeError, AttributeError):
+            pass
+        die("cannot confirm %s is a valkeyduet container. Check its name and mounts" % name, 1)
+
+    current = inspect(name)
+    if not current:
+        return False
+    cid, status = current
+    stopped = ("exited", "stopped", "created", "configured")
+    if status not in stopped:
+        if call("stop", "-t", str(grace), cid).returncode:
+            die("failed to stop %s. Inspect it before continuing" % name, 1)
+        current = inspect(cid)
+        if not current:
+            return True
+        if current[0] != cid or current[1] not in stopped:
+            die("cannot confirm %s stopped. Check its restart policy and any systemd unit" % name, 1)
+    if remove and call("rm", cid).returncode:
+        die("failed to remove %s. Inspect the stopped container and any systemd unit" % name, 1)
+    return True
+
+
 def cmd_down(args):
-    # stop first: `rm -f` alone kills at once on Docker, and Valkey would not get to write its last data
-    for cmd in (["stop", "-t", "60"], ["rm", "-f"]):
-        subprocess.run([args.runtime] + cmd + [args.name], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    say("removed container %s; the data and the config directory are kept" % args.name)
+    stop_container(args.runtime, args.name, 60)
+    say("container %s is absent. Data and configuration were kept" % args.name)
     return 0
 
 
@@ -989,8 +1222,7 @@ def cmd_quadlet(args):
         return 0
     state = init_state(args, conf)
     os.makedirs(out, exist_ok=True)
-    with open(path, "w") as f:
-        f.write(text)
+    write_private(path, text)
     say("wrote %s (data directory: %s role)" % (path, "new, starts as " + args.role if state == "new" else "keeps its"))
     say("next: systemctl --user daemon-reload && systemctl --user start %s.service && valkeyduet status --name %s"
         % (args.name, args.name))
@@ -1146,6 +1378,28 @@ def cmd_load(args):
     return 0
 
 
+@contextlib.contextmanager
+def operation_lock(name):
+    """Serialize local operators. Keep the inode so waiters always lock the same file."""
+    directory = os.path.expanduser("~/.cache/valkeyduet/locks")
+    digest = hashlib.sha256(name.encode("utf-8")).hexdigest()
+    try:
+        os.makedirs(directory, mode=0o700, exist_ok=True)
+        fd = os.open(os.path.join(directory, digest), os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    except OSError as e:
+        die("cannot open the operation lock: %s" % e, 1)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            die("busy: another local operation holds this lock. Check its outcome before retrying.", 1)
+        except OSError as e:
+            die("cannot acquire the operation lock: %s" % e, 1)
+        yield
+    finally:
+        os.close(fd)
+
+
 def main():
     ap = argparse.ArgumentParser(prog="valkeyduet", description=__doc__.split("\n\n")[0])
     ap.add_argument("--version", action="version", version="valkeyduet " + VERSION)
@@ -1199,6 +1453,16 @@ def main():
     p = sub.add_parser("down", help="remove this node's container (data and config are kept)")
     node(p)
     p.set_defaults(fn=cmd_down)
+
+    p = sub.add_parser("check", help="read-only replication health for monitoring (no canary writes)")
+    node(p)
+    fmt = p.add_mutually_exclusive_group()
+    fmt.add_argument("--json", action="store_true", help="one machine-readable report")
+    fmt.add_argument("--prometheus", action="store_true", help="Prometheus text format, including on failure")
+    p.add_argument("--timeout", type=int, default=5, metavar="S", help="timeout per probe in seconds (default 5)")
+    p.add_argument("--max-lag-bytes", type=check_limit, default=None, metavar="N",
+                   help="fail above this replication offset gap, bytes (no limit by default)")
+    p.set_defaults(fn=cmd_check)
 
     p = sub.add_parser("status", help="roles, the replication link, how far the replica is behind, and a canary write")
     node(p)
@@ -1268,10 +1532,27 @@ def main():
     p.set_defaults(fn=cmd_load)
 
     args = ap.parse_args()
+    if args.cmd == "quadlet":
+        for value in vars(args).values():
+            for arg in value if isinstance(value, list) else (value,):
+                if isinstance(arg, str) and ("\r" in arg or "\n" in arg):
+                    ap.error("Quadlet arguments must fit on a single line")
+    if hasattr(args, "name") and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", args.name):
+        ap.error("--name must be a container name")
+    if args.cmd == "switch" and not 0.001 <= args.timeout < 2**63 / 1000:
+        ap.error("switch: --timeout must be positive and representable in milliseconds")
+    if hasattr(args, "wait") and (not math.isfinite(args.wait) or args.wait < 0):
+        ap.error("--wait must be finite and non-negative")
+    if args.cmd == "check" and not 1 <= args.timeout <= 999:
+        ap.error("check: --timeout must be between 1 and 999 seconds")
     if not args.cmd:
         ap.print_help()
         return 2
     try:
+        if args.cmd in ("up", "down", "quadlet", "promote", "switch", "rejoin") and not getattr(args, "dry_run", False):
+            key = args.name
+            with operation_lock(key):
+                return args.fn(args)
         return args.fn(args)
     except VkError as e:
         die(str(e))

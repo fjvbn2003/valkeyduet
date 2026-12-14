@@ -12,6 +12,7 @@ Include the output of `valkeyduet version` from both nodes.
 
   ```sh
   make lint                                        # syntax; shellcheck if it is installed
+  make unit                 # offline checks and guard regressions, no containers
   make test                                        # all scenarios
   VALKEYDUET_RUNTIME=docker make test T=t02        # Docker, one scenario
   test/hostdir.sh                                  # data in a host directory
