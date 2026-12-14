@@ -601,10 +601,9 @@ ok    verify says IDENTICAL
 On the x86_64 host the replica's container was removed and started again by
 systemd from the unit `quadlet` wrote (rootless Podman, a systemd user
 session with lingering enabled). The unit was then stopped and removed by the
-test. Not measured: a reboot of the host with the unit enabled, and the unit
-on any other host. On the arm64 host the unit was generated and its content
-checked; it was not started, because that needs Podman and a systemd user
-session.
+test. See the separate [two-guest reboot drill](../test/results/operations.md#rolling-reboot)
+for boot-time role and data checks. The arm64 host validated the generated
+content only. Starting it requires Podman and a systemd user session.
 
 ### t12 bundle and load
 

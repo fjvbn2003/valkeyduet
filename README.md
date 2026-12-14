@@ -4,6 +4,8 @@
 
 [한국어](README.ko.md) · [Quick start](#quick-start) · [Monitoring and recovery](docs/operations.md) · [Network partition lab](https://github.com/fjvbn2003/duet-lab) · [Two-VM trial](test/results/operations.md)
 
+[Replay the outage](https://fjvbn2003.github.io/duet-lab/) · [Contribute](CONTRIBUTING.md) · [Branches](BRANCHING.md)
+
 **Move writes between two Valkey servers on your terms.** Use a planned
 `switch` for maintenance, inspect the risk before a manual `promote`,
 and see which keys would be lost before the old primary rejoins.
@@ -179,8 +181,9 @@ loginctl enable-linger "$USER"     # without this the container stops when you l
 ```
 
 Measured on the x86_64 host (t11): systemd started the generated unit, the
-node followed the primary, and `switch` and `verify` worked against it. A
-reboot of the host with the unit enabled was not measured.
+node followed the primary, and `switch` and `verify` worked against it. A separate
+[rolling reboot test](test/results/operations.md#rolling-reboot) confirmed
+that both guest services returned with their original roles.
 
 ## Monitor an existing pair
 

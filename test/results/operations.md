@@ -52,3 +52,26 @@ A [separate series](../../docs/two-host-test.md) switched both ways under
 load and killed the primary six times with the link healthy. It checked
 acknowledged keys, dual-primary detection, the preview before a destructive
 rejoin and the saved RDB. [Transition results](transitions.json).
+
+## Rolling reboot
+
+[Machine-readable observations and source hashes](rolling-reboot.json)
+
+On 2026-12-14 UTC we used two Rocky Linux 9.8 KubeVirt guests
+on separate workers, rootless Podman 5.8.2, SELinux enforcing and lingering
+user sessions. After moving the services to systemd with the generated units,
+we rebooted B and then A. We required a changed kernel boot ID for each
+restart and checked systemd, the read-only probe, both copies and `verify`.
+The writer was idle during each reboot.
+
+| Operation | Both read before the next write | Both read after |
+| --- | --- | --- |
+| Move to Quadlet | `v1` | `v2` |
+| Reboot B | `v2` | `v3` |
+| Reboot A | `v3` | `v4` |
+
+A kept the primary role, including when it restarted after B. The check on A still reported local_primary = 1. No application traffic was redirected.
+
+These are orderly guest restarts with intact disks. They do not establish
+availability under load, safety after a simultaneous outage or recovery
+from lost storage. No role change is authorized by a restart.

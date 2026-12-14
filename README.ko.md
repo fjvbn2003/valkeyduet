@@ -4,6 +4,8 @@
 
 [English](README.md) · [빠른 시작](#빠른-시작) · [모니터링과 복구](docs/operations.ko.md) · [통신 단절 실험](https://github.com/fjvbn2003/duet-lab/blob/main/README.ko.md) · [두 VM 시험 결과](test/results/operations.md)
 
+[데모 열기](https://fjvbn2003.github.io/duet-lab/) · [기여 안내](CONTRIBUTING.ko.md) · [브랜치 전략](BRANCHING.md#한국어)
+
 **Valkey 서버 두 대에서 언제 쓰기 역할을 넘길지 직접 결정합니다.**
 정기 점검에는 `switch`를 사용하고, 장애 시에는 수동 승격 전에 데이터 유실 위험을
 확인합니다. 이전 프라이머리를 다시 연결할 때 사라질 키도 미리 볼 수 있습니다.
@@ -178,7 +180,7 @@ loginctl enable-linger "$USER"     # 이것이 없으면 로그아웃할 때 컨
 
 x86_64 호스트에서 쟀습니다(t11). 만들어진 유닛을 systemd 가 띄웠고, 그 노드가
 primary 를 따라갔으며, 그 노드를 상대로 `switch` 와 `verify` 가 동작했습니다.
-유닛을 켜 둔 채 호스트를 재부팅하는 경우는 미실측입니다.
+[두 VM 순차 재부팅 시험](test/results/operations.md#rolling-reboot)에서도 원래 역할로 돌아왔습니다.
 
 ## 운영 상태 확인
 
