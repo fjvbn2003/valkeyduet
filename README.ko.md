@@ -2,9 +2,9 @@
 
 [![CI](https://github.com/fjvbn2003/valkeyduet/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/fjvbn2003/valkeyduet/actions/workflows/ci.yml)
 
-[English](README.md) · [빠른 시작](#빠른-시작) · [모니터링과 복구](docs/operations.ko.md) · [통신 단절 실험](https://github.com/fjvbn2003/duet-lab/blob/main/README.ko.md) · [두 VM 시험 결과](test/results/operations.md)
+[English](README.md) · [빠른 시작](#빠른-시작) · [모니터링과 복구](docs/operations.ko.md) · [통신 단절 실험](https://github.com/fjvbn2003/duet-lab/blob/main/README.ko.md) · [두 VM 시험 결과](test/results/operations.md) · [주 VM 정지와 수동 복구 시험](test/results/manual-recovery.md#한국어)
 
-[데모 열기](https://fjvbn2003.github.io/duet-lab/?engine=valkey&lang=ko) · [12개 도구 비교](https://fjvbn2003.github.io/duet-lab/tools.html?tool=valkeyduet&lang=ko) · [기여 안내](CONTRIBUTING.ko.md) · [브랜치 전략](BRANCHING.md#한국어)
+[데모 열기](https://fjvbn2003.github.io/duet-lab/?engine=valkey&lang=ko) · [백업 복원 실험](https://fjvbn2003.github.io/duet-lab/recovery.html?engine=valkey&lang=ko) · [12개 도구 비교](https://fjvbn2003.github.io/duet-lab/tools.html?tool=valkeyduet&lang=ko) · [기여 안내](CONTRIBUTING.ko.md) · [브랜치 전략](BRANCHING.md#한국어)
 
 **Valkey 서버 두 대에서 언제 쓰기 역할을 넘길지 직접 결정합니다.**
 정기 점검에는 `switch`를 사용하고, 장애 시에는 수동 승격 전에 데이터 유실 위험을
@@ -15,7 +15,7 @@ Sentinel이나 세 번째 투표 노드가 없고 자동으로 승격하지 않�
 > **먼저 읽어 주십시오.**
 >
 > - **자동 절체가 없습니다.** primary 가 죽으면, 사람이 replica 에서
->   `valkeyduet promote` 를 실행할 때까지 쓰기가 멈춥니다. 노드 두 대로는 상대가
+>   [수동 승격](docs/recovery.ko.md)을 확인할 때까지 쓰기가 멈춥니다. 노드 두 대로는 상대가
 >   죽은 것인지 회선만 끊긴 것인지 구별할 수 없고, 회선만 끊겼는데 replica 가
 >   스스로 올라가면 primary 가 둘이 됩니다.
 > - **확인 응답을 받은 쓰기를 잃을 수 있습니다.** 복제가 비동기라서, primary 가
@@ -31,9 +31,11 @@ Sentinel이나 세 번째 투표 노드가 없고 자동으로 승격하지 않�
 >   정상 연결 중 primary를 여섯 번 중지했을 때 확인 응답을 받은 키가 모두 남았습니다.
 >   그러나 [추가 실험](test/results/acknowledgements.md)에서 100 kB 값을 50개씩
 >   묶어 전송했을 때는 연결이 유지된 상태에서도 **3,100건 중 9건이 복제본에 없었습니다**.
-> - **`promote` 뒤에 돌아온 옛 primary 는 여전히 primary 로 동작합니다.** 막아
->   주는 격리(fencing)가 없습니다. `rejoin` 은 그 노드를 replica 로 바꾸면서 그
->   노드에만 있던 것을 버립니다. 스냅샷은 남기지만 다시 합쳐 주지는 않습니다.
+> - **이전 주 노드로 들어가는 트래픽을 차단하세요.** 저장된 역할이 주 노드이면
+>   재시작할 때 복제본을 확인합니다. 이미 실행 중인 프로세스나 구버전은 외부에서
+>   격리해야 합니다. [컨테이너 내부에서만 열기](docs/recovery.ko.md#returning-primary)로
+>   차이를 검토하세요. 재가입할 때 기존 데이터는 스냅샷으로 보관합니다.
+
 > - **클라이언트를 새 primary 로 돌려 주지 않습니다.** 애플리케이션이 두 주소를
 >   모두 알아야 합니다.
 >
@@ -108,13 +110,12 @@ bin/valkeyduet load valkeyduet-image.tar # 두 파일을 옮긴 뒤 서버마다
 그다음입니다.
 
 ```sh
-bin/valkeyduet secret > duet.secret      # 한 번만. 같은 파일을 두 서버에 둡니다
-chmod 600 duet.secret
+(umask 077; set -C; bin/valkeyduet secret > duet.secret)  # 한 번만 생성하고 두 서버에 안전하게 배포
 
 # 서버 1 에서
-bin/valkeyduet up --role primary --peer server-2 --secret-file duet.secret --data /srv/valkeyduet
+bin/valkeyduet up --role primary --peer server-2 --announce server-1 --secret-file duet.secret --data /srv/valkeyduet
 # 서버 2 에서
-bin/valkeyduet up --role replica --peer server-1 --secret-file duet.secret --data /srv/valkeyduet
+bin/valkeyduet up --role replica --peer server-1 --announce server-2 --secret-file duet.secret --data /srv/valkeyduet
 
 bin/valkeyduet status
 bin/valkeyduet verify
@@ -173,7 +174,7 @@ switch 뒤에는 옛 primary 가 쓰기에 `READONLY` 로 답하므로, 애플�
 ### systemd 로 띄우기 (rootless Podman)
 
 ```sh
-bin/valkeyduet quadlet --role replica --peer server-1 --secret-file duet.secret --data /srv/valkeyduet
+bin/valkeyduet quadlet --role replica --peer server-1 --announce server-2 --secret-file duet.secret --data /srv/valkeyduet
 systemctl --user daemon-reload
 systemctl --user start valkeyduet
 loginctl enable-linger "$USER"     # 이것이 없으면 로그아웃할 때 컨테이너가 멈춥니다
@@ -181,7 +182,11 @@ loginctl enable-linger "$USER"     # 이것이 없으면 로그아웃할 때 컨
 
 x86_64 호스트에서 쟀습니다(t11). 만들어진 유닛을 systemd 가 띄웠고, 그 노드가
 primary 를 따라갔으며, 그 노드를 상대로 `switch` 와 `verify` 가 동작했습니다.
-[두 VM 순차 재부팅 시험](test/results/operations.md#rolling-reboot)에서도 원래 역할로 돌아왔습니다.
+
+새 유닛은 부팅 시 자동 시작하지 않습니다. `loginctl`은 사용자 세션을 유지합니다.
+재부팅 후 상대의 상태와 양쪽 역할을 확인하고 직접 시작하세요.
+[이전 재시작 정책의 두 VM 기록](test/results/operations.md#rolling-reboot)과
+[업그레이드 절차](docs/recovery.ko.md)를 참고하세요.
 
 ## 운영 상태 확인
 
@@ -214,7 +219,7 @@ bin/valkeyduet check --prometheus --max-lag-bytes 1048576
 | `check [--json] [--max-lag-bytes N]` | 읽기 전용 복제 상태 점검. `--prometheus` 출력도 지원합니다. |
 | `status [--json]` | 두 노드의 역할과 Valkey 버전, 복제 연결, replica 가 뒤처진 바이트 수, 카나리아가 replica 에 닿는 시간. 정상이면 종료 코드 0, 아니면 1. |
 | `switch` | Valkey 의 `FAILOVER` 로 역할을 계획적으로 맞바꿉니다. 두 노드가 모두 살아 있어야 합니다. 어느 쪽에서 실행해도 됩니다. |
-| `promote --accept-data-loss [--solo]` | primary 가 사라졌을 때 이 replica 를 primary 로 올립니다. 옵션이 없으면 무엇을 잃을 수 있는지만 설명합니다. |
+| `promote --plan [--solo]` | 승격 후보와 손실 위험을 검토합니다. [승인 절차](docs/recovery.ko.md)를 거쳐야 역할이 바뀝니다. |
 | `rejoin [--yes]` | 옛 primary 였던 이 노드를 상대의 replica 로 만듭니다. `--yes` 가 없으면 이 노드에만 있는 것을 보여 주기만 합니다. 있으면 스냅샷부터 남깁니다. |
 | `verify [--wait N] [--ignore-ttl] [--json]` | 모든 키를 상대와 비교합니다. 타입, 내용, 만료 시각. 같으면 0, 다르면 1. |
 | `cli [인자]` | 이 노드의 관리자로 `valkey-cli` 를 실행합니다. |
@@ -228,10 +233,11 @@ bin/valkeyduet check --prometheus --max-lag-bytes 1048576
 `--repl-timeout`, `--extra-config`, `--replace-data` 를 받습니다. 컨테이너를
 다루는 명령은 모두 `--runtime podman|docker` 를 받습니다.
 
-`--announce HOST[:PORT]` 는 상대 노드가 이 노드에 닿을 때 쓰는 주소입니다. 상대가
-들어오는 연결에서 보는 주소와 다를 때(NAT, 일부 rootless Podman 네트워크)
-지정합니다. `switch` 는 무엇이든 바꾸기 전에 이 주소를 확인하고, 틀리면 그렇다고
-알려 줍니다.
+각 노드의 `--announce HOST[:PORT]`에는 상대 노드가 `--peer`로 사용하는 주소를
+정확하게 지정하세요. 기존 주 노드는 복제본이 이 주소를 따라가는지 확인한 뒤
+시작합니다. 두 노드가 모두 정지했다면 복제본을 먼저 시작하세요.
+업그레이드나 디스크 교체, 기존 주 노드 복귀 전에는
+[재시작과 격리 절차](docs/recovery.ko.md)를 확인하세요.
 
 ## 역할을 바꾸는 세 가지 방법
 
@@ -240,8 +246,8 @@ bin/valkeyduet check --prometheus --max-lag-bytes 1048576
 | 상황 | 명령 | 쓰기를 잃는가 |
 |---|---|---|
 | 두 노드가 모두 살아 있고 상대를 primary 로 삼고 싶다(점검, 재부팅) | `switch`, 어느 노드에서든 | 잃지 않음(t02) |
-| primary 가 사라졌다 | `promote --accept-data-loss`, replica 에서 | replica 가 받지 못한 만큼(t03) |
-| 옛 primary 가 돌아와 primary 가 둘이다 | `rejoin --yes`, 옛 primary 에서 | 옛 primary 에만 있는 것 전부. 스냅샷은 남음(t04) |
+| primary 가 사라졌다 | replica에서 [수동 복구](docs/recovery.ko.md) | replica 가 받지 못한 만큼(t03) |
+| 승격 뒤 이전 주 노드 복귀 | [`up --for-rejoin`](docs/recovery.ko.md#returning-primary)으로 차이를 확인한 후 `rejoin --yes` | 이전 주 노드에만 있는 키를 스냅샷으로 보관한 뒤 교체 |
 
 ### switch
 
@@ -267,29 +273,32 @@ Valkey 가 primary 의 쓰기를 붙잡아 두고, replica 가 전부 받을 때
 switch 뒤에는 두 노드 모두 새 역할을 데이터 디렉터리에 적어 둡니다. 두 컨테이너를
 재시작해도 되돌아가지 않았습니다(t02).
 
-### promote
+### 운영자 승인 후 승격
 
-```text
-$ bin/valkeyduet promote --accept-data-loss
-this node: replica of 10.94.0.11:6379, Valkey 9.2.2, 1000 keys
-the primary: unreachable (Could not connect to Valkey at 10.94.0.11:6379: Connection timed out)
-the link to the primary has been down for 8 s; this node stopped at replication offset 35985
-Replication is asynchronous. Writes the primary accepted after that offset are not on this node,
-and this node cannot know how many there are. They are lost to the pair when this node takes over.
-PROMOTED: this node is now the primary
-When the old primary returns it still believes it is the primary. Before applications reach it,
-run `valkeyduet rejoin` there.
+장애 중에는 복제 연결이 끊겨도 복제본을 자동 승격하지 않습니다.
+애플리케이션 쓰기를 멈추고 이전 주 노드가 다시 쓰기를 받을 수 없도록
+전원이나 독립된 관리 경로로 격리하세요. 운영 기록에 노드 ID와 증거를 남기세요.
+작업 기록 번호는 운영자의 확인을 기록할 뿐 실제 격리를 수행하거나 검증하지 않습니다.
+
+복제본에서 아래 두 명령을 **따로** 실행하세요. 첫 명령이 보여 주는
+실행 ID, 복제 이력과 오프셋을 대조하고, 마지막 백업과 성공 응답 기록을 확인하세요.
+손실 가능성을 수용할 수 없다면 중단하세요.
+
+```sh
+bin/valkeyduet promote --plan
 ```
 
-`--accept-data-loss` 가 없으면 앞의 다섯 줄과
-`Nothing changed. Run again with --accept-data-loss to promote this node.` 를
-출력하고, 아무것도 바꾸지 않은 채 종료 코드 1 로 끝납니다.
+같은 호스트와 사용자, 같은 옵션으로 5분 안에 한 번만 확인할 수 있습니다.
+실제 확인 코드와 공개해도 되는 작업 기록 번호를 입력하세요.
 
-primary 에 닿을 수 있는 동안에는 `promote` 가 거부합니다. 같은 일을 `switch` 가
-손실 없이 하기 때문입니다. 옛 primary 를 막아 주지는 못합니다. 격리(fencing)가
-없습니다. 그 서버가 돌아오면 자기 데이터를 가진 primary 로 돌아와 쓰기를
-받습니다. 거기서 `rejoin` 을 실행하기 전까지는 그 서버를 멈춰 두거나
-애플리케이션이 닿지 못하게 하십시오.
+```sh
+read -r CODE
+read -r RECORD
+bin/valkeyduet promote --confirm "$CODE" --peer-fenced "$RECORD" --accept-data-loss
+```
+
+[복구 절차 및 업그레이드 주의 사항](docs/recovery.ko.md)을 읽고 기존 노드를
+재가입시키세요. 양쪽 상태와 데이터, 성공 응답 기록을 대조한 뒤 쓰기를 재개하세요.
 
 ### rejoin
 
@@ -344,7 +353,8 @@ primary 가 어떻게 하느냐입니다. 숫자는 모두 두 릴리스 실행�
 `--require-replica` 는 `min-replicas-to-write 1` 과 `min-replicas-max-lag 10` 을
 설정합니다. 최근 통신 여부를 검사하므로 최대 손실량을 보장할 수 없습니다. 한 노드가
 죽으면 남은 노드는 설정한 기준을 넘긴 뒤 `NOREPLICAS Not enough good replicas to write.` 로 쓰기를
-거부하고, `promote` 뒤에도 `promote --solo` 를 실행할 때까지 거부합니다.
+거부합니다. 승격 뒤에도 복제본이 필요합니다. 복제본이 없는 상태에서의 쓰기 위험을
+승인한 경우에만 [두 단계 모두에 `--solo`를 지정](docs/recovery.ko.md)하세요.
 
 특정 쓰기 한 건이 replica 에 닿았는지 알아야 하는 클라이언트는 그 쓰기 뒤에
 `WAIT 1 <ms>` 를 보내고, 0 이 돌아오면 「확인되지 않음」으로 다룹니다. 쓰기마다
@@ -361,28 +371,22 @@ replica가 1 ms도 안 되는 거리에 있기 때문입니다. [VM 두 대 시�
 
 ## 영속성
 
-replica 는 primary 가 가진 것을 그대로 복사합니다. 아무것도 없으면 그 「없음」도
-복사합니다.
+주 노드가 빈 데이터나 이전 시점의 데이터로 시작하면 복제본까지 그 상태로
+되돌아갈 수 있습니다. 복제본부터 시작하고 이력을 비교한 뒤 트래픽을 여세요.
+두 역할 모두 `--restart no`를 사용합니다. 역할 파일이 사라지면 컨테이너의
+재시작을 거부합니다.
 
-| `--persistence` | primary 를 죽였다가 다시 띄움 | 정상 재시작 |
+| `--persistence` | 기존 주 노드를 다시 열 때 확인할 조건 | 남는 위험 |
 |---|---|---|
-| `aof`(기본값) | 두 노드에 1000개 키 모두 복구(마지막 쓰기 2초 뒤에 죽임) | 모두 복구 |
-| `rdb` | 마지막 스냅샷으로 돌아감. 그 뒤의 500개 키 손실. **그 키를 가지고 있던 replica 도 같이 되돌아감** | 모두 복구(Valkey 가 종료할 때 저장) |
-| `none` | **비어서 돌아오고 replica 도 비워짐**(재시작 뒤 x86_64 에서 1435 ms, arm64 에서 1322 ms) | 같음 |
+| `aof`(기본값) | AOF 매니페스트와 로그 조각 검사 후 연결이 끊긴 복제본의 원본 주소를 대조 | 응답한 쓰기가 파일에 없을 수 있음 |
+| `rdb` | 스냅샷 체크섬이 유효하고 복제 ID와 오프셋이 복제본과 일치해야 함 | 이력이 없거나 무해한 차이만 있어도 시작 차단 |
+| `none` | 기존 주 노드 재시작 거부 | 프로세스가 정지하면 메모리 데이터 소실 |
 
-t07 에서 쟀고, 두 호스트의 결과가 같았습니다. `aof` 에서는 Valkey 가 파일을 1초에
-한 번 디스크에 내려 쓰므로(`appendfsync everysec`, Valkey 기본값) kill 로 마지막
-1초를 잃을 수 있습니다. 이 틈은 일반 지식이고 재지 않았습니다. 정리하면 다음과
-같습니다.
-
-- `none` 에서는 primary 가 저절로 재시작되면 안 됩니다. valkeyduet 은 이 경우
-  컨테이너를 재시작 정책 없이 만들지만, 재부팅이나 운영자가 띄우는 것까지는 막지
-  못합니다. replica 를 먼저 올리십시오.
-- `none` 인 노드도 데이터 디렉터리에 놓인 `dump.rdb` 는 읽어 들입니다. t07 에서
-  손으로 만든 스냅샷 때문에 재시작 뒤 옛 키 500개가 두 노드에 되살아났습니다.
-- 데이터 디렉터리가 지워진 경우는 걸러집니다. 노드가 역할 파일을 찾지 못해
-  시작을 거부하고, replica 는 데이터를 그대로 가집니다. 빠져나오는 길은 replica
-  에서 `promote`, 지워진 노드에서 `up --role replica` 입니다(t07).
+현재 t07 실험에서 스냅샷에 1,000개, 복제본에 1,500개 키가 있을 때
+재시작을 막아 복제본에 1,500개가 남았습니다. 정상 종료 후 RDB의 위치가
+일치하면 재시작에 성공했습니다. [이전 버전 실험](docs/scenarios.md#t07-persistence-traps)에서는
+복제본까지 과거 시점으로 돌아갔습니다. 빈 볼륨을 대체 주 노드로 시작하지 마세요.
+남은 사본을 보존하고 [운영자 복구 절차](docs/recovery.ko.md)를 검토하세요.
 
 재시작한 노드가 따라잡는 방식도 이 설정에 달려 있습니다. append-only 파일에서
 데이터를 읽어 들인 노드는 그 뒤에 전체 사본이 필요했고(full resync), `rdb` 에서
@@ -390,6 +394,9 @@ t07 에서 쟀고, 두 호스트의 결과가 같았습니다. `aof` 에서는 V
 전체 전송의 차이가 됩니다.
 
 ## 장애 시나리오
+
+아래 표는 이전 버전의 측정 기록입니다. 현재는 t04와 t07에서 발견한
+위험을 줄이기 위해 재시작 전에 역할과 저장소를 확인합니다.
 
 `test/scenarios.sh` 를 열마다 한 번 돌린 결과입니다. x86_64, rootless Podman 에서
 92건 통과, 실패 0건, 873초가 걸렸고, arm64, Docker 에서 87건 통과, 실패 0건,
@@ -412,7 +419,7 @@ t07 에서 쟀고, 두 호스트의 결과가 같았습니다. `aof` 에서는 V
 | t02 | 그 switch 들 뒤에 없어진 확인 응답 쓰기 | 592277건 가운데 0건 | 60871건 가운데 0건 |
 | t03 | 부하 중에 primary 를 SIGKILL, 회선 정상: replica 에 없는 확인 응답 쓰기, 8번 실행 | 557902건 가운데 0건 | 67114건 가운데 0건 |
 | t03 | primary 가 회선을 잃고 2초 더 클라이언트를 받다가 죽음 | 확인 응답 976건 가운데 417건 없음 | 654건 가운데 286건 |
-| t03 | primary 가 죽은 상태에서 `promote --accept-data-loss` | 4082 ms, 대부분 죽은 상대의 응답을 기다린 시간 | 3548 ms |
+| t03 | 주 노드 중지 후 수동 승격(이전 버전) | 4082 ms, 대부분 죽은 상대의 응답을 기다린 시간 | 3548 ms |
 | t04 | promote 뒤 옛 primary 복귀: primary 둘. 거기서 `rejoin --yes` | full resync, 965 ms 뒤 연결. 자기 키는 사라지고 스냅샷에 전부 있음 | full resync, 365 ms |
 | t05 | 회선을 15초, 75초 끊고 그동안 쓰기. 회선 복구 뒤 replica 가 다 받기까지 | 4383 ms(partial resync), 304 ms(partial resync) | 347 ms(partial resync), 948 ms(partial resync) |
 | t05 | backlog 1mb 에 끊긴 동안 3 MB 를 쓴 경우 | full resync, 6718 ms | full resync, 729 ms |

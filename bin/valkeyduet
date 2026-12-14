@@ -29,6 +29,7 @@ import secrets
 import select
 import shlex
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -77,29 +78,131 @@ INIT_SH = r"""#!/bin/sh
 # replica to start on a directory that already holds data.
 umask 077
 s=/data/valkeyduet.conf
-if [ -e "$s" ]; then echo existing; exit 0; fi
-if [ -n "$1" ] && [ "$2" != 1 ] && { [ -e /data/dump.rdb ] || [ -d /data/appendonlydir ]; }; then
-  echo hasdata; exit 3
+if [ -L "$s" ]; then echo "refusing a symlinked role file" >&2; exit 1; fi
+if [ -f "$s" ]; then echo existing; exit 0; fi
+if [ "$3" = rejoin ]; then echo "rejoin requires the existing node's data directory" >&2; exit 3; fi
+if [ -e /data/dump.rdb ] || [ -e /data/appendonlydir ] || [ -e /data/appendonly.aof ]; then
+  if [ -z "$1" ] || [ "$2" != 1 ]; then echo hasdata; exit 3; fi
 fi
-printf '%s\n' "$1" > "$s" && echo new
+header='# valkeyduet: the role of this node. Valkey rewrites this file on switch, promote and rejoin.'
+if [ -z "$1" ]; then header='# valkeyduet: first primary'; fi
+# Refuse a competing initializer. Do not truncate a role file created after the checks.
+(set -C; printf '%s\n%s\n' "$header" "$1" > "$s") && echo new
 """
 
 START_SH = r"""#!/bin/sh
-# Written by valkeyduet. The container's command. It runs as root for these few lines, then the
-# image's own entrypoint drops to the valkey user.
+# This runs again on a direct runtime restart, before Valkey can serve traffic.
 umask 077
+d=/etc/valkeyduet
 s=/data/valkeyduet.conf
-if [ ! -e "$s" ]; then
-  echo "valkeyduet: $s is missing: this data directory is new or was wiped." >&2
-  echo "valkeyduet: not starting. An empty primary makes its replica empty too." >&2
-  echo "valkeyduet: run 'valkeyduet up' again to choose this node's role." >&2
+header='# valkeyduet: the role of this node. Valkey rewrites this file on switch, promote and rejoin.'
+refuse() {
+  echo "valkeyduet: not starting. $1" >&2
   exit 78
+}
+[ -f "$s" ] && [ ! -L "$s" ] && [ -s "$s" ] || refuse "Missing or invalid role file. Check the original data volume."
+. "$d/duet.env"
+IFS= read -r first < "$s" || refuse "Cannot read the saved role."
+case "$first" in
+  "$header") fresh=no ;;
+  '# valkeyduet: first primary') fresh=yes ;;
+  *) refuse "Unknown role file. Preserve it and inspect both copies." ;;
+esac
+
+# CONFIG REWRITE quotes the host. Only one exact source is valid.
+r=$(awk -v h="$PEER_HOST" -v p="$PEER_PORT" '
+  tolower($1) == "slaveof" { exit 1 }
+  tolower($1) == "replicaof" {
+    if (++n > 1 || NF != 3 || ($2 != h && $2 != "\"" h "\"") || $3 != p) exit 1
+    print "replicaof " h " " p
+  }
+' "$s") || refuse "Invalid replica configuration or changed peer. Inspect the saved role."
+mode=${1:-normal}
+case "$mode" in
+  normal) ;;
+  rejoin) [ "$fresh" = no ] && [ -z "$r" ] || refuse "Use --for-rejoin only with a saved primary." ;;
+  *) refuse "Unknown start mode." ;;
+esac
+
+if [ -z "$r" ] && [ "$mode" = normal ]; then
+  if [ "$fresh" = no ]; then
+    case "$PERSISTENCE" in
+      aof)
+        manifest=/data/appendonlydir/appendonly.aof.manifest
+        [ -f "$manifest" ] && [ ! -L "$manifest" ] && [ -s "$manifest" ] ||
+          refuse "Missing AOF manifest. Inspect storage."
+        # Check all referenced segments, never use --fix during startup.
+        valkey-check-aof "$manifest" >/dev/null 2>&1 ||
+          refuse "AOF verification failed. Preserve the files and inspect both copies."
+        ;;
+      rdb) [ -s /data/dump.rdb ] || refuse "Missing snapshot. Inspect storage." ;;
+      *) refuse "A volatile primary cannot safely restart. Inspect its replica." ;;
+    esac
+    [ -n "${ANNOUNCE_HOST:-}" ] && [ -n "${ANNOUNCE_PORT:-}" ] ||
+      refuse "Recreate this primary with --announce set to the address its replica follows."
+  fi
+  # A new primary may bootstrap without a peer. An existing primary must
+  # see its own disconnected replica. No failed login or partial response qualifies.
+  reply=$(timeout 5 sh "$d/cli.sh" peer -e -t 2 --raw INFO 2>&1)
+  rc=$?
+  if [ "$fresh" = yes ]; then
+    [ "$rc" = 1 ] || refuse "Peer answered or bootstrap probe failed. Check for an existing pair."
+    case "$reply" in
+      "Could not connect to Valkey at $PEER_HOST:$PEER_PORT: "*) ;;
+      *) refuse "Cannot verify the initial peer address. Inspect both nodes." ;;
+    esac
+    [ "$(printf '%s\n' "$reply" | wc -l)" -eq 1 ] || refuse "Unexpected response during bootstrap."
+  else
+    [ "$rc" = 0 ] || refuse "Peer unavailable. Keep clients isolated and check both roles."
+    # A primary restored from an older snapshot can roll the live replica
+    # back. Require an intact RDB with the same replication ID and offset.
+    history=
+    if [ "$PERSISTENCE" = rdb ]; then
+      report=$(valkey-check-rdb /data/dump.rdb 2>&1) || refuse "Snapshot validation failed."
+      history=$(printf '%s\n' "$report" | awk '
+        /] AUX FIELD repl-id = / { id=$NF; ids++ }
+        /] AUX FIELD repl-offset = / { pos=$NF; offsets++ }
+        /] Checksum OK$/ { checks++ }
+        END {
+          if (ids != 1 || offsets != 1 || checks != 1 || id !~ /^\047[0-9a-f]+\047$/ ||
+              length(id) != 42 || pos !~ /^\047[0-9]+\047$/) exit 1
+          print substr(id,2,40) ":" substr(pos,2,length(pos)-2)
+        }
+      ') || refuse "Cannot establish snapshot replication history. Preserve both copies."
+    fi
+    printf '%s\n' "$reply" | awk -v h="$ANNOUNCE_HOST" -v p="$ANNOUNCE_PORT" -v saved="$history" '
+      { sub(/\r$/, "") }
+      NR == 1 && $0 != "# Server" { bad=1 }
+      /^[a-zA-Z0-9_]+:/ {
+        i=index($0, ":"); k=substr($0,1,i-1)
+        if (k in field) bad=1
+        field[k]=substr($0,i+1)
+      }
+      END {
+        if (saved != "" && saved != (field["master_replid"] ":" field["slave_repl_offset"])) exit 1
+        if (bad || field["role"] != "slave" || field["master_host"] != h ||
+            field["master_port"] != p || field["master_link_status"] != "down" ||
+            field["master_sync_in_progress"] != "0" || field["loading"] != "0" ||
+            field["connected_slaves"] != "0" || field["master_failover_state"] != "no-failover") exit 1
+      }
+    ' || refuse "Cannot confirm a disconnected replica of this primary. Inspect the peer. Use --for-rejoin only for a returning former primary."
+  fi
 fi
-# Only the role survives a restart; every other setting comes from node.conf each time.
-r=$(grep -E '^replicaof ' "$s" | tail -n 1)
-printf '# valkeyduet: the role of this node. Valkey rewrites this file on switch, promote and rejoin.\n%s\n' "$r" > "$s.new" || exit 1
-mv "$s.new" "$s" || exit 1
-exec docker-entrypoint.sh valkey-server "$s" - < /etc/valkeyduet/node.conf
+
+# Consume the initial role before starting. Keep only the selected source
+# across restarts. Other settings come from the generated node.conf.
+tmp=$(mktemp "$s.XXXXXXXX") || exit 1
+printf '%s\n%s\n' "$header" "$r" > "$tmp" && mv "$tmp" "$s" || exit 1
+if [ "$mode" = rejoin ]; then
+  # Valkey reads "-" only in the final argument position. Append the
+  # restrictions to an unlinked, private stream after every site setting.
+  stream=$(mktemp) || exit 1
+  exec 3< "$stream" 4> "$stream"
+  rm "$stream" || exit 1
+  cat "$d/node.conf" >&4 && printf '\nbind 127.0.0.1\nprotected-mode yes\n' >&4 || exit 1
+  exec docker-entrypoint.sh valkey-server "$s" - <&3 3<&- 4>&-
+fi
+exec docker-entrypoint.sh valkey-server "$s" - < "$d/node.conf"
 """
 
 # Read-only script: one SCAN step, and for every key a digest of its type, content and expiry.
@@ -258,18 +361,28 @@ class Session:
                         self.fail("connection closed")
                 else:
                     self.err += chunk
+                    # The runtime can split a single stderr line at any
+                    # byte. Never classify a partial diagnostic as an outage.
+                    if b"AUTH failed" in self.err:
+                        self.fail("AUTH failed")
+                    if len(self.err) > 65536:
+                        self.fail("excessive diagnostic output from valkey-cli")
+                    lines = self.err.rsplit(b"\n", 1)
+                    if len(lines) == 2:
+                        for line in lines[0].splitlines():
+                            if b"ould not connect" in line:
+                                message = line.strip().decode("utf-8", "replace")
+                                self.fail(message if len(message) <= 512 else "invalid connection diagnostic")
                     if not chunk:
+                        if self.err and not self.err.endswith(b"\n"):
+                            self.fail("incomplete diagnostic from valkey-cli")
                         self.fds = self.fds[:1]
-                    if b"ould not connect" in self.err or b"AUTH failed" in self.err:
-                        self.fail("")
         text, self.out = self.out.split(token, 1)
         return parse(text.decode("utf-8", "replace"))
 
     def fail(self, msg):
         self.p.kill()
-        lines = [ln.strip() for ln in self.err.decode("utf-8", "replace").splitlines() if ln.strip()]
-        known = [ln for ln in lines if "ould not connect" in ln or "AUTH failed" in ln]
-        raise VkError(self.where, (known[0] if known else lines[-1] if lines else msg or "no connection")[:300])
+        raise VkError(self.where, msg or "no connection")
 
     def close(self):
         try:
@@ -277,6 +390,7 @@ class Session:
             self.p.wait(timeout=5)
         except (OSError, subprocess.TimeoutExpired):
             self.p.kill()
+            self.p.wait()
         for f in (self.p.stdout, self.p.stderr):
             f.close()
 
@@ -342,6 +456,7 @@ def parse_facts(where, text):
          "failover": i.get("master_failover_state", "no-failover"),
          "require_replica": "min_slaves_good_slaves" in i, "good_replicas": int(i.get("min_slaves_good_slaves", 0)),
          "sync_full": int(i.get("sync_full", 0)), "sync_partial_ok": int(i.get("sync_partial_ok", 0)),
+         "local_only": ",bind=127.0.0.1,port=" in i.get("listener0", ""),
          "aof": i.get("aof_enabled") == "1", "replicas": []}
     if f["role"] == "replica":
         f.update(primary_host=i.get("master_host", ""), primary_port=int(i.get("master_port", 0)),
@@ -472,6 +587,10 @@ def cmd_check(args):
     if not primary:
         return check_result(args, nodes, ["split_brain" if me["role"] == "primary" else "no_primary"])
     metrics = {"local_primary": int(where == "local")}
+    if me.get("local_only") or peer.get("local_only"):
+        faults.append("local_only")
+    if len(primary["replicas"]) != 1 or replica["replicas"]:
+        faults.append("unexpected_topology")
     if primary["loading"] or replica["loading"] or replica["syncing"]:
         faults.append("synchronizing")
     if primary["failover"] != "no-failover":
@@ -509,13 +628,15 @@ def cmd_status(args):
     row("this node", describe(me) if me else "DOWN (%s)" % why_me, bool(me))
     row("peer", describe(peer) if peer else "UNREACHABLE (%s)" % why_peer, bool(peer))
     pri = rep = None
+    if me and me.get("local_only"):
+        row("local connections only", "Recreate the container normally after rejoin and verification.", False)
     if me and peer:
         pri, rep, _ = roles(me, peer)
         if me["role"] == peer["role"] == "primary":
             row("roles", "BOTH NODES ARE PRIMARY. Nothing is replicated. Choose the node whose data you give up "
                          "and run `valkeyduet rejoin` there", False)
         elif not pri:
-            row("roles", "NO PRIMARY: both nodes are replicas. Run `valkeyduet promote` on the one to write to", False)
+            row("roles", "NO PRIMARY: isolate clients and compare both copies. Fence one node before `promote --plan` on the other.", False)
     replica = rep or (me if me and me["role"] == "replica" else None)
     if replica:
         if replica["link"] == "up":
@@ -528,7 +649,7 @@ def cmd_status(args):
     elif me and me["role"] == "primary" and not peer:
         r = me["replicas"]
         row("replication link", "replica connected, state %s" % r[0]["state"] if r else "no replica connected", False)
-    if pri and rep and rep["link"] == "up" and rep["replid"] == pri["replid"]:
+    if pri and rep and not me.get("local_only") and rep["link"] == "up" and rep["replid"] == pri["replid"]:
         out["behind_bytes"] = max(0, pri["offset"] - rep["offset"])
         row("replica is behind by", "%d bytes (primary at offset %d)" % (out["behind_bytes"], pri["offset"]))
         try:
@@ -677,13 +798,19 @@ def leads_to(args, host, port, run_id):
         return False
 
 
+def reject_rejoin_only(env):
+    if env.get("REJOIN_ONLY") == "1":
+        die("this container is for inspection and rejoin only. Keep application traffic isolated.", 1)
+
+
 def cmd_switch(args):
     env = duet_env(args)
+    reject_rejoin_only(env)
     me, why_me = try_facts(args, "local")
     peer, why_peer = try_facts(args, "peer")
     if not me or not peer:
-        die("a switch needs both nodes: %s.\n  If the primary is gone for good, `valkeyduet promote` on the replica "
-            "is the other way, and it can lose writes." % ("this node is down (%s)" % why_me if not me
+        die("a switch needs both nodes: %s.\n  If the primary is gone, fence it before "
+            "reviewing `valkeyduet promote --plan` on the replica. Recovery can lose writes." % ("this node is down (%s)" % why_me if not me
                                                            else "the peer is unreachable (%s)" % why_peer), 1)
     pri, rep, where = roles(me, peer)
     if not pri:
@@ -778,55 +905,177 @@ def switch_connected(args, a, b, where, host, port, behind, rep):
 
 # ---------------------------------------------------------------- promote
 
+# Each CLI is a standalone file, including in an offline bundle.
+PROMOTION_TTL = 300
+
+
+def promotion_options(parser):
+    parser.allow_abbrev = False
+    parser.add_argument("--plan", action="store_true",
+                        help="review the candidate and issue a one-use confirmation code valid for five minutes")
+    parser.add_argument("--confirm", metavar="CODE", help="use the code printed by promote --plan")
+    parser.add_argument("--peer-fenced", metavar="RECORD",
+                        help="attest that the old writer is isolated, giving the incident or change ID")
+
+
+def promotion_time():
+    # The preview and confirmation run in separate processes. Python 3.9 on
+    # macOS measures monotonic() relative to the start of each process.
+    steady = time.clock_gettime_ns(time.CLOCK_MONOTONIC) // 1_000_000_000
+    return int(time.time()), steady
+
+
+def valid_fence(record):
+    return (re.fullmatch("[a-zA-Z0-9][a-zA-Z0-9._/-]{0,127}", record or "")
+            and record.lower() not in ("yes", "true", "ok", "no", "false", "none", "record"))
+
+
+def promotion_gate(args, state):
+    """Called under operation_lock. This records human intent. Only an external fence isolates a peer."""
+    if args.plan:
+        if args.accept_data_loss or args.confirm is not None or args.peer_fenced is not None:
+            die("review the plan separately from confirming it", 1)
+    else:
+        if (not args.accept_data_loss or not re.fullmatch("[0-9a-f]{24}", args.confirm or "")
+                or not valid_fence(args.peer_fenced)):
+            die("nothing changed. Review `promote --plan` first. Independently isolate the old writer, then "
+                "supply --confirm CODE --peer-fenced RECORD --accept-data-loss.", 1)
+    directory = os.path.expanduser("~/.cache/valkeyduet/recovery")
+    path = os.path.join(directory, hashlib.sha256(args.name.encode()).hexdigest() + ".json")
+    encoded = json.dumps([1, args.name, state], sort_keys=True, separators=(",", ":"), allow_nan=False)
+    fingerprint = hashlib.sha256(encoded.encode()).hexdigest()
+    try:
+        if args.plan:
+            os.makedirs(directory, mode=0o700, exist_ok=True)
+        root = os.lstat(directory)
+        if not stat.S_ISDIR(root.st_mode) or root.st_uid != os.geteuid() or stat.S_IMODE(root.st_mode) != 0o700:
+            die("unsafe recovery directory, expected a private directory owned by this user", 1)
+        if args.plan:
+            code = secrets.token_hex(12)
+            wall, steady = promotion_time()
+            write_private(path, json.dumps(dict(code=code, wall=wall, steady=steady, state=fingerprint)) + "\n")
+            say("No role changed. Independently fence the old writer and prevent it from restarting.")
+            say("A connection failure does not prove isolation. Keep application writes stopped.")
+            say("Confirmation code: %s" % code)
+            say("Valid once for five minutes on this node with the same options. A new plan replaces this one.")
+            return False
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        try:
+            info = os.fstat(fd)
+            if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_uid != os.geteuid()
+                    or stat.S_IMODE(info.st_mode) != 0o600 or not 0 < info.st_size <= 1024):
+                die("unsafe confirmation file", 1)
+            saved = json.loads(os.read(fd, 1025))
+        finally:
+            os.close(fd)
+        wall, steady = promotion_time()
+        if (not isinstance(saved, dict) or saved.get("code") != args.confirm
+                or saved.get("state") != fingerprint
+                or type(saved.get("wall")) is not int or not 0 <= wall - saved["wall"] < PROMOTION_TTL
+                or type(saved.get("steady")) is not int or not 0 <= steady - saved["steady"] < PROMOTION_TTL):
+            die("confirmation expired, invalid or for different state. Inspect both nodes and make a new plan.", 1)
+        # Consume durably before touching the service, including on failed attempts.
+        if not os.path.samestat(info, os.lstat(path)):
+            die("confirmation changed during review", 1)
+        os.unlink(path)
+        root_fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            os.fsync(root_fd)
+        finally:
+            os.close(root_fd)
+    except (OSError, ValueError, RecursionError) as exc:
+        die("cannot create or consume confirmation (%s). Check private storage and run `promote --plan`." % exc, 1)
+    say("Operator reported the old writer fenced under %s. Rechecking before recovery." % args.peer_fenced)
+    return True
+
+
+def session_facts(session):
+    reply = session.q("INFO")
+    if not isinstance(reply, str) or isinstance(reply, Err):
+        raise VkError("local", "invalid INFO on the recovery connection")
+    try:
+        return parse_facts("local", reply)
+    except (ValueError, IndexError):
+        raise VkError("local", "invalid replication information from INFO")
+
+
+def require_missing_peer(args):
+    peer, why_peer = try_facts(args, "peer", timeout=6)
+    if peer:
+        die("the peer is reachable. Use `valkeyduet switch` for planned maintenance.", 1)
+    # Even a live primary can refuse an administrative connection. Do not
+    # count a failed login, a missing command or a malformed reply as an outage.
+    if not re.fullmatch(r"Could not connect to Valkey at [A-Za-z0-9_.:\[\]-]+:[0-9]{1,5}: "
+                        r"(?:connection (?:timed out|refused)|no route to host|network is unreachable)",
+                        str(why_peer), re.I):
+        die("could not establish a network outage (%s). Check peer access first." % why_peer, 1)
+    return why_peer
+
+
+def recovery_view(args, me, env):
+    if me["loading"] or me["replicas"] or me["failover"] != "no-failover":
+        die("the candidate is loading, has a downstream replica or is in a failover. Inspect both nodes.", 1)
+    view = dict(runtime=args.runtime, role=me["role"], run=me["run_id"], history=me["replid"],
+                peer=[env["PEER_HOST"], env["PEER_PORT"]], require_replica=me["require_replica"], solo=args.solo)
+    if me["role"] == "replica":
+        if me["link"] != "down" or me["syncing"] or me["offset"] < 0:
+            die("replication must be disconnected and the local copy fully loaded before recovery.", 1)
+        if [me["primary_host"], str(me["primary_port"])] != view["peer"]:
+            die("the replication source differs from the configured peer. Confirm the pair's identity.", 1)
+        view["offset"] = me["offset"]
+    elif me["role"] != "primary" or not args.solo or not me["require_replica"]:
+        die("the local role or write policy changed. Inspect both nodes.", 1)
+    return view
+
+
 def cmd_promote(args):
     me = facts(args, "local")
-    if me["role"] == "primary":
-        if args.solo and args.accept_data_loss and me["require_replica"]:
-            ask(args, "local", "CONFIG", "SET", "min-replicas-to-write", "0")
-            say("this node is already a primary; it now accepts writes without a replica until it restarts (--solo)")
-        else:
-            say("this node is already a primary; nothing to do")
+    if me["role"] == "primary" and not (args.solo and me["require_replica"]):
+        if args.plan or args.confirm or args.accept_data_loss or args.peer_fenced:
+            die("this node is already a primary. Inspect both nodes before retrying.", 1)
+        say("this node is already a primary, nothing to do")
         return 0
-    peer, why_peer = try_facts(args, "peer", timeout=6)
-    # A failed administrative connection (for instance, a rotated password)
-    # does not invalidate the replica's live replication socket.
-    if not args.force and peer and peer["role"] == "primary":
-        die("the primary is reachable. Use `valkeyduet switch` for a planned change.\n"
-            "  (--force promotes anyway and leaves two primaries.)", 1)
-    if not args.force and me["link"] == "up":
-        die("the replication link still reports up. Check peer access. If the primary has been "
-            "isolated, wait for the replica to detect the disconnection before retrying.", 1)
-    say("this node: %s" % describe(me))
-    say("the primary: %s" % ("reachable, %s" % describe(peer) if peer else "unreachable (%s)" % why_peer))
-    if me["link"] == "up":
-        say("last data from the primary: %d s ago, replication offset %d" % (me["last_io"], me["offset"]))
-    else:
-        say("the link to the primary has been down for %d s; this node stopped at replication offset %d"
-            % (me["down_for"], me["offset"]))
-    say("Replication is asynchronous. Writes the primary accepted after that offset are not on this node,")
-    say("and this node cannot know how many there are. They are lost to the pair when this node takes over.")
-    if not args.accept_data_loss:
-        say("Nothing changed. Run again with --accept-data-loss to promote this node.")
-        return 1
-    current = facts(args, "local")
-    if current["role"] != "replica" or current["run_id"] != me["run_id"]:
-        die("the local role or process changed. Check both nodes before promoting.", 1)
-    if current["loading"] or current["syncing"]:
-        die("the replica is still loading or synchronizing. Wait for a complete copy before promoting.", 1)
-    if not args.force and current["link"] == "up":
-        die("the replication link came back. Use `valkeyduet switch` for a planned change.", 1)
-    ask(args, "local", "REPLICAOF", "NO", "ONE")
-    ask(args, "local", "CONFIG", "REWRITE")
-    say("PROMOTED: this node is now the primary")
-    if facts(args, "local")["require_replica"]:
-        if args.solo:
-            ask(args, "local", "CONFIG", "SET", "min-replicas-to-write", "0")
-            say("it accepts writes without a replica until it restarts (--solo)")
-        else:
-            say("It was started with --require-replica, so it refuses writes until the other node follows it.")
-            say("To accept writes alone, run `valkeyduet promote --accept-data-loss --solo`.")
-    say("When the old primary returns it still believes it is the primary. Before applications reach it,")
-    say("run `valkeyduet rejoin` there.")
+    env = duet_env(args)
+    reject_rejoin_only(env)
+    view = recovery_view(args, me, env)
+    why_peer = require_missing_peer(args)
+    say("Candidate %s: %s" % (args.name, describe(me)))
+    say("Run ID %s. Replication ID %s." % (me["run_id"], me["replid"]))
+    say("Peer %s:%s unreachable (%s)" % (env["PEER_HOST"], env["PEER_PORT"], why_peer))
+    if me["role"] == "replica":
+        say("Replication disconnected for %d s. Last offset %d." % (me["down_for"], me["offset"]))
+        say("Asynchronous replication can lose acknowledged writes. This node cannot count missing writes.")
+    if args.solo:
+        say("Requested --solo. Writes will be allowed without a replica until restart.")
+    if not promotion_gate(args, view):
+        return 0
+    require_missing_peer(args)
+    # Observe and act on the same client connection. The local operation lock
+    # cannot prevent independent runtime or database administration.
+    with contextlib.closing(Session(args, "local")) as client:
+        if recovery_view(args, session_facts(client), duet_env(args)) != view:
+            die("the candidate or its replication position changed. Inspect both nodes and re-plan.", 1)
+        try:
+            if me["role"] == "replica":
+                if client.q("REPLICAOF", "NO", "ONE") != "OK":
+                    raise VkError("local", "unexpected reply to REPLICAOF")
+                if client.q("CONFIG", "REWRITE") != "OK":
+                    raise VkError("local", "the new role could not be persisted")
+                current = session_facts(client)
+                if current["run_id"] != me["run_id"] or current["role"] != "primary":
+                    raise VkError("local", "cannot confirm the new primary process")
+                say("PROMOTED: this node is now the primary")
+            if me["require_replica"]:
+                if args.solo:
+                    if client.q("CONFIG", "SET", "min-replicas-to-write", "0") != "OK":
+                        raise VkError("local", "cannot confirm the new write policy")
+                    say("It accepts writes without a replica until restart.")
+                else:
+                    say("Writes still require a replica. To change this, start a new `promote --plan --solo`.")
+        except VkError as exc:
+            say("Recovery incomplete (%s). Keep writes fenced. Inspect both roles and persistence before restart." % exc)
+            return 1
+    say("Keep the old primary isolated from applications until `valkeyduet rejoin` and verification succeed.")
     return 0
 
 
@@ -948,7 +1197,7 @@ def split_addr(text, what):
     if m and (text.count(":") == 1 or "]" in text):      # a bare IPv6 address has no port
         host, port = m.group(1), int(m.group(2))
     host = host.strip("[]")
-    if not HOST_RE.match(host) or not 0 < port < 65536:
+    if not HOST_RE.fullmatch(host) or not 0 < port < 65536:
         die("%s must be HOST or HOST:PORT" % what)
     return host, port
 
@@ -987,15 +1236,45 @@ def node_conf(args, admin, secret, extra):
          "min-replicas-to-write %d" % (1 if args.require_replica else 0), "min-replicas-max-lag %d" % args.max_lag]
     if host:
         c += ["replica-announce-ip %s" % host, "replica-announce-port %d" % port]
-    c += {"aof": ["appendonly yes"], "rdb": ["appendonly no"], "none": ["appendonly no", 'save ""']}[args.persistence]
+    c += {"aof": ["appendonly yes", "aof-load-truncated no"], "rdb": ["appendonly no"], "none": ["appendonly no", 'save ""']}[args.persistence]
     return "\n".join(c + ["# from --extra-config"] + extra) + "\n"
+
+
+def require_reconfiguration_window(args, directory):
+    """A running or stopped node can still have these files mounted."""
+    try:
+        p = subprocess.run([args.runtime, "container", "ls", "-a", "--format", "{{.Names}}"],
+                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=20)
+        if p.returncode or args.name in p.stdout.decode("utf-8", "strict").splitlines():
+            die("cannot confirm that %s is absent. Check the runtime and stop its unit or use down before "
+                "changing configuration." % args.name, 1)
+        if os.path.lexists(directory):
+            info = os.lstat(directory)
+            if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
+                die("use a private --conf directory owned by this user (mode 0700, no symlink)", 1)
+            for name in ("admin.pw", "secret"):
+                path = os.path.join(directory, name)
+                if os.path.lexists(path):
+                    info = os.lstat(path)
+                    if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_uid != os.geteuid()
+                            or info.st_mode & 0o077 or info.st_size > 256):
+                        die("check ownership, permissions and contents of the saved %s file" % name, 1)
+    except (OSError, UnicodeError, subprocess.TimeoutExpired):
+        die("cannot inspect runtime or configuration. No settings changed.", 1)
 
 
 def ensure_conf(args):
     """Passwords, the Valkey settings and three small scripts, in a directory only this user can read."""
     d = conf_dir(args)
     peer_host, peer_port = split_addr(args.peer, "--peer")
-    if not SIZE_RE.match(args.backlog_size):
+    if args.announce:
+        split_addr(args.announce, "--announce")
+    if args.max_lag < 1 or args.start_timeout < 1:
+        die("--max-lag and --start-timeout must be positive")
+    if (":" in args.data or ":" in d or not (os.path.isabs(args.data)
+            or re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", args.data))):
+        die("use a volume name or an absolute data directory and avoid colons in mount paths")
+    if not SIZE_RE.fullmatch(args.backlog_size) or not args.backlog_size.lstrip("0")[:1].isdigit():
         die("--backlog-size takes a size such as 64mb")
     if args.repl_timeout < 5:
         die("--repl-timeout must be at least 5 seconds")
@@ -1011,24 +1290,35 @@ def ensure_conf(args):
     for path in args.extra_config or []:
         with open(os.path.expanduser(path)) as f:
             for line in f.read().splitlines():
-                if re.match(r"^\s*(replicaof|slaveof|dir|port|include)\b", line, re.I):
-                    die("%s: `%s` is set by valkeyduet and cannot be in --extra-config" % (path, line.split()[0]))
+                option = line.split(None, 1)[0].lower() if line.strip() else ""
+                if (option.startswith(("'", '"')) or option in {
+                        "replicaof", "slaveof", "dir", "port", "include", "appendonly", "appenddirname",
+                        "appendfilename", "aof-load-truncated", "dbfilename", "replica-announce-ip",
+                        "replica-announce-port", "min-replicas-to-write", "min-replicas-max-lag",
+                        "min-slaves-to-write", "min-slaves-max-lag", "replica-read-only", "slave-read-only"}):
+                    die("%s: quoted directive or managed setting in --extra-config" % path)
                 extra.append(line)
     if args.dry_run:
         return d
+    require_reconfiguration_window(args, d)
     os.makedirs(d, mode=0o700, exist_ok=True)
-    os.chmod(d, 0o700)
     if secret is None:
         with open(os.path.join(d, "secret")) as f:
             secret = f.read().strip()
+    if not SECRET_RE.fullmatch(secret):
+        die("invalid saved secret. Inspect the configuration before restarting", 1)
     if not os.path.exists(os.path.join(d, "admin.pw")):
         write_private(os.path.join(d, "admin.pw"), secrets.token_urlsafe(32) + "\n")
     with open(os.path.join(d, "admin.pw")) as f:
         admin = f.read().strip()
+    if not SECRET_RE.fullmatch(admin):
+        die("invalid saved admin credential. Inspect the configuration before restarting", 1)
     write_private(os.path.join(d, "secret"), secret + "\n")
     env = "PEER_HOST=%s\nPEER_PORT=%d\n" % (peer_host, peer_port)
     if args.announce:
         env += "ANNOUNCE_HOST=%s\nANNOUNCE_PORT=%d\n" % split_addr(args.announce, "--announce")
+    if getattr(args, "for_rejoin", False):
+        env += "REJOIN_ONLY=1\n"
     write_private(os.path.join(d, "duet.env"), env + "PERSISTENCE=%s\n" % args.persistence)
     write_private(os.path.join(d, "node.conf"), node_conf(args, admin, secret, extra))
     for name, text in (("cli.sh", CLI_SH), ("init.sh", INIT_SH), ("start.sh", START_SH)):
@@ -1052,31 +1342,32 @@ def init_cmd(args, conf):
     for m in mounts(args, conf):
         cmd += ["-v", m]
     return cmd + [args.image, CONF + "/init.sh", "replicaof %s %d" % (host, port) if args.role == "replica" else "",
-                  "1" if args.replace_data else "0"]
+                  "1" if args.replace_data else "0", "rejoin" if getattr(args, "for_rejoin", False) else "normal"]
 
 
 def restart_policy(args):
-    # Without persistence a restarted primary is empty, and its replica copies the emptiness.
-    return "no" if args.persistence == "none" else "always"
+    # Even a persistent primary may have been superseded while it was offline.
+    return "no"
 
 
 def run_cmd(args, conf):
     cmd = [args.runtime, "run", "-d", "--name", args.name, "--restart", restart_policy(args), "--stop-timeout", "60"]
     for n in args.network or []:
         cmd += ["--network", n]
-    for p in args.publish or ["%d:%d" % (PORT, PORT)]:
-        cmd += ["-p", p]
+    if not args.for_rejoin:
+        for p in args.publish or ["%d:%d" % (PORT, PORT)]:
+            cmd += ["-p", p]
     for m in mounts(args, conf):
         cmd += ["-v", m]
-    return cmd + [args.image, "sh", CONF + "/start.sh"]
+    return cmd + [args.image, "sh", CONF + "/start.sh"] + (["rejoin"] if args.for_rejoin else [])
 
 
 def init_state(args, conf):
     p = subprocess.run(init_cmd(args, conf), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     word = p.stdout.decode().strip()
     if word == "hasdata":
-        die("the data directory holds Valkey data that valkeyduet did not put there. As a replica this node would\n"
-            "  replace it with the primary's data. Move it away, or pass --replace-data.", 1)
+        die("unmarked Valkey data. Preserve the directory and investigate. A new primary needs empty storage. "
+            "Only a new replica can discard these data with --replace-data.", 1)
     if p.returncode != 0 or word not in ("new", "existing"):
         die("could not prepare the data directory: %s" % why(p))
     return word
@@ -1088,14 +1379,13 @@ def wait_ready(args, seconds):
     def ready():
         try:
             return not facts(args, "local", timeout=5)["loading"]
-        except VkError as e:
-            last[0] = e.msg
+        except VkError:
+            last[0] = "local probe failed"
             st = subprocess.run([args.runtime, "inspect", "-f", "{{.State.Status}}", args.name],
                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout.decode().strip()
             if st in ("exited", "dead"):
-                logs = subprocess.run([args.runtime, "logs", "--tail", "5", args.name], stdout=subprocess.PIPE,
-                                      stderr=subprocess.STDOUT).stdout.decode().strip()
-                die("the container stopped right after it started:\n%s" % logs, 1)
+                die("the container stopped during startup. Review `%s logs --tail 5 %s` privately. "
+                    "Logs can contain credentials." % (args.runtime, args.name), 1)
             return False
     ok, _ = wait_for(ready, seconds, 0.1)
     if not ok:
@@ -1132,6 +1422,13 @@ def report_start(args, t0, state):
 
 
 def cmd_up(args):
+    if args.for_rejoin and (args.role != "primary" or args.replace_data):
+        die("--for-rejoin requires the returning primary's original data and --role primary", 1)
+    if args.for_rejoin:
+        for network in args.network or []:
+            name = network.split(",")[0].split(":")[0]
+            if name in ("host", "container", "name=host", "name=container"):
+                die("--for-rejoin requires a private container network", 1)
     conf = ensure_conf(args)
     if args.dry_run:
         say(" ".join(shlex.quote(c) for c in init_cmd(args, conf)))
@@ -1139,7 +1436,7 @@ def cmd_up(args):
         return 0
     if args.persistence == "none":
         say("NOTE: --persistence none. A primary that restarts comes back empty and its replica copies that, so the")
-        say("      container is created with --restart no. If the primary stops, promote the replica; do not restart it.")
+        say("      container uses --restart no. After a failure, fence the old primary and review `promote --plan`.")
     t0 = time.monotonic()
     state = init_state(args, conf)
     p = subprocess.run(run_cmd(args, conf), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -1147,6 +1444,9 @@ def cmd_up(args):
         die("could not start the container: %s%s" % (p.stderr.decode().strip(), "\n  (`valkeyduet down` removes an old "
             "container and keeps its data)" if "already in use" in p.stderr.decode() else ""), 1)
     wait_ready(args, args.start_timeout)
+    if args.for_rejoin:
+        say("Rejoin only. Local connections inside the container, no published ports. Review `valkeyduet rejoin`.")
+        return 0
     return report_start(args, t0, state)
 
 
@@ -1217,9 +1517,8 @@ def cmd_quadlet(args):
     unit += ["Network=%s" % n for n in args.network or []]
     unit += ["PublishPort=%s" % p for p in args.publish or ["%d:%d" % (PORT, PORT)]]
     unit += ["Volume=%s" % m for m in mounts(args, conf)]
-    unit += ["Exec=sh %s/start.sh" % CONF, "", "[Service]",
-             "Restart=%s" % ("no" if args.persistence == "none" else "always"),
-             "TimeoutStartSec=300", "TimeoutStopSec=90", "", "[Install]", "WantedBy=default.target", ""]
+    unit += ["PodmanArgs=--stop-timeout=60", "Exec=sh %s/start.sh" % CONF, "", "[Service]",
+             "Restart=no", "TimeoutStartSec=300", "TimeoutStopSec=90", ""]
     text = "\n".join(unit)
     path = os.path.join(out, args.name + ".container")
     if args.dry_run:
@@ -1229,6 +1528,7 @@ def cmd_quadlet(args):
     os.makedirs(out, exist_ok=True)
     write_private(path, text)
     say("wrote %s (data directory: %s role)" % (path, "new, starts as " + args.role if state == "new" else "keeps its"))
+    say("This is a manual-start unit. Verify the peer's role before every restart.")
     say("next: systemctl --user daemon-reload && systemctl --user start %s.service && valkeyduet status --name %s"
         % (args.name, args.name))
     return 0
@@ -1421,8 +1721,8 @@ def main():
         p.add_argument("--role", choices=["primary", "replica"], required=True,
                        help="the role on the first start; afterwards the data directory remembers the role")
         p.add_argument("--peer", required=True, help="the other node's Valkey, HOST or HOST:PORT")
-        p.add_argument("--announce", help="HOST or HOST:PORT at which the other node reaches this one; needed for "
-                                          "`switch` whenever the two differ from what the peer sees (NAT, rootless Podman)")
+        p.add_argument("--announce", help="HOST or HOST:PORT at which the other node reaches this one; required to "
+                                          "restart a saved primary and for `switch` with NAT or rootless Podman")
         p.add_argument("--secret-file", help="file holding the secret both nodes share (see `valkeyduet secret`)")
         p.add_argument("--conf", help="directory for passwords and settings (default: ~/.config/valkeyduet/NAME)")
         p.add_argument("--data", default="valkeyduet-data", help="named volume or absolute host directory for the data")
@@ -1448,6 +1748,8 @@ def main():
 
     p = sub.add_parser("up", help="start this node as primary or replica")
     start_opts(p)
+    p.add_argument("--for-rejoin", action="store_true",
+                   help="open a returning primary for local inspection and rejoin only, with no published ports")
     p.set_defaults(fn=cmd_up)
 
     p = sub.add_parser("quadlet", help="write a Podman Quadlet unit for this node")
@@ -1487,7 +1789,7 @@ def main():
     p.add_argument("--accept-data-loss", action="store_true",
                    help="required: writes the old primary accepted but this node never received are lost")
     p.add_argument("--solo", action="store_true", help="with --require-replica: accept writes alone until the next restart")
-    p.add_argument("--force", action="store_true", help="promote even though the primary is reachable")
+    promotion_options(p)
     p.set_defaults(fn=cmd_promote)
 
     p = sub.add_parser("rejoin", help="turn a returned old primary into a replica of the peer, after a snapshot")

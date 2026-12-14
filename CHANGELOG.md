@@ -7,6 +7,34 @@ While the version is 0.x, any release may change commands, options or output.
 
 ## [Unreleased]
 
+### Breaking changes
+
+- Require a five-minute, single-use `promote --plan` confirmation, a
+  separate `--peer-fenced` record and explicit acceptance of possible
+  write loss. Remove the promotion override `--force`. See the
+  [recovery guide](docs/recovery.md) before upgrading.
+- Disable container and Quadlet restarts by default. New units do not
+  start at boot. Regenerate older units during a maintenance window.
+- Verify role, source address, Valkey process and replication position on
+  the recovery connection. Require confirmation before relaxing the replica
+  requirement on an existing primary.
+- Refuse a saved primary restart unless the expected replica confirms
+  the source. Set `--announce` on both hosts. Start the replica first.
+  Require a matching replication position and checksum for RDB restarts.
+  A volatile primary stays down. Check the AOF and its segments before
+  reopening a saved primary, and reject truncated logs.
+- Refuse to reuse unmarked primary storage or reconfigure an existing
+  container. Require a private configuration directory. Keep runtime
+  startup logs and one-time confirmation codes out of demo output.
+- Use `up --for-rejoin` to inspect a former primary on container loopback.
+  Recreate the normal replica before resuming service.
+- Restrict cleanup of systemd tests to the units owned by the current run.
+
+### Operations
+
+- Record [two manual recovery drills](test/results/manual-recovery.md)
+  on separate hosts, with a process kill, VM halt and rejoin on the original disk.
+
 - Isolate test containers, volumes, networks and files by run. `make clean`
   lists runs. Use `make clean RUN=<run-id>` to remove one inactive run.
 - Use a temporary image tag for the offline restore drill. Preserve existing tags.

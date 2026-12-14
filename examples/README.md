@@ -98,7 +98,7 @@ shows how to check it.
 
 ```sh
 # on server 1
-(umask 077; ./valkeyduet secret > duet.secret)
+(umask 077; set -C; ./valkeyduet secret > duet.secret)
 scp -p duet.secret admin@192.0.2.12:
 ```
 
@@ -286,50 +286,55 @@ replication link                   DOWN for 2 s   <--
 DEGRADED
 ```
 
-Nothing happens by itself. Writes are refused until a person decides. Asking
-first costs nothing:
+Server 1 stays a replica. Wait for recovery of server 2 if the application
+cannot tolerate missing writes.
+
+### Operator-confirmed promotion
+
+A disconnected replica stays in that role. Pause application writes. Use
+independent power or management controls to prevent the old writer from
+serving clients or restarting. Record its identity and the evidence. The
+record ID documents your decision. This tool cannot enforce an external fence.
+
+Run the following on the replica. **Stop after the first command.** Review
+the candidate (run id, replication history and offset), backups and client acknowledgements.
+If the loss is unacceptable, leave writes paused.
 
 ```sh
-./valkeyduet promote       # on server 1
+./valkeyduet promote --plan
 ```
 
-```text
-this node: replica of 10.94.0.12:6379, Valkey 9.2.2, 1 keys
-the primary: unreachable (Could not connect to Valkey at 10.94.0.12:6379: Connection timed out)
-the link to the primary has been down for 5 s; this node stopped at replication offset 609
-Replication is asynchronous. Writes the primary accepted after that offset are not on this node,
-and this node cannot know how many there are. They are lost to the pair when this node takes over.
-Nothing changed. Run again with --accept-data-loss to promote this node.
-```
-
-Read the third and fourth line. If server 2 can be brought back quickly and
-losing writes is worse than waiting, wait. Otherwise:
+Confirm once within five minutes on the same host, as the same user and
+with the same options. Enter the displayed code and a non-secret incident
+or change reference on separate lines.
 
 ```sh
-./valkeyduet promote --accept-data-loss
+read -r CODE
+read -r RECORD
+./valkeyduet promote --confirm "$CODE" --peer-fenced "$RECORD" --accept-data-loss
 ```
 
-```text
-this node: replica of 10.94.0.12:6379, Valkey 9.2.2, 1 keys
-the primary: unreachable (Could not connect to Valkey at 10.94.0.12:6379: Connection timed out)
-the link to the primary has been down for 8 s; this node stopped at replication offset 609
-Replication is asynchronous. Writes the primary accepted after that offset are not on this node,
-and this node cannot know how many there are. They are lost to the pair when this node takes over.
-PROMOTED: this node is now the primary
-When the old primary returns it still believes it is the primary. Before applications reach it,
-run `valkeyduet rejoin` there.
-```
-
-Server 1 takes writes again:
-
-```text
-OK
-```
+Follow the [recovery and upgrade procedure](../docs/recovery.md) to rejoin
+the old node. Compare both copies and reconcile client acknowledgements
+before routing writes.
 
 ## 7. The old primary comes back
 
-Server 2 boots. Its container starts and it still believes it is the primary.
-`status` on either server says so and exits with 1:
+Keep server 2 fenced from clients. A normal restart of its old primary
+is now refused. Back up both volumes and preserve the original settings.
+Open the old copy only on its container's loopback interface. Use the
+same network, data and secret settings as on first setup.
+
+```sh
+# Server 2
+./valkeyduet down
+./valkeyduet up --role primary --for-rejoin --peer 192.0.2.11 \
+    --announce 192.0.2.12 --secret-file duet.secret
+./valkeyduet status
+```
+
+The status on server 2 shows both saved primary roles. The following
+transcript illustrates a pair with divergent data.
 
 ```text
 this node                          primary, Valkey 9.2.2, 1 keys
@@ -339,9 +344,9 @@ writes without a replica           accepted
 DEGRADED
 ```
 
-Until you act, server 2 accepts writes that reach no one. In the run one such
-write was made on purpose (`order:2`). Keep applications away from the
-returned server, then look at what only it has:
+The administrator deliberately created `order:2` through a local connection
+in the drill. Keep application traffic blocked. Review what only this
+copy holds before replacing it.
 
 ```sh
 ./valkeyduet rejoin        # on server 2
@@ -375,7 +380,19 @@ snapshot of this node kept at /data/valkeyduet-backup/before-rejoin-20261210T190
 REJOINED: this node follows 10.94.0.11:6379 (full resync, 2 keys, link up after 694 ms)
 ```
 
-Server 2 is a replica again:
+Server 2 now follows server 1. It still accepts only local connections.
+Validate the snapshot first, then restore normal access.
+
+```sh
+./valkeyduet verify --wait 60
+./valkeyduet down
+./valkeyduet up --role replica --peer 192.0.2.11 --announce 192.0.2.12 \
+    --secret-file duet.secret --publish 192.0.2.12:6379:6379
+./valkeyduet check --json
+./valkeyduet status
+```
+
+The expected role is replica.
 
 ```text
 this node                          replica of 10.94.0.11:6379, Valkey 9.2.2, 2 keys
@@ -445,7 +462,7 @@ removed container vd-a; the data and the config directory are kept
 The data volume and the config directory (`~/.config/valkeyduet/valkeyduet`)
 stay. `up` with the same options brings the node back in the role it had.
 
-## Starting at boot (rootless Podman)
+## Manual start with systemd (rootless Podman)
 
 `quadlet` writes the same container as a systemd unit:
 
@@ -458,5 +475,6 @@ loginctl enable-linger "$USER"
 ```
 
 Scenario t11 starts such a unit on the x86_64 test host and runs `switch` and
-`verify` against it. A reboot of the host with the unit enabled was not
-measured.
+`verify` against it. Lingering keeps systemd available after logout.
+The generated unit does not start at boot. Inspect both nodes before you
+start it, and retire older boot dependencies during maintenance.

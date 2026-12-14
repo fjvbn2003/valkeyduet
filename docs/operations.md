@@ -1,5 +1,7 @@
 # Operating valkeyduet
 
+[Operator approval and recovery](recovery.md)
+
 [Rolling reboot on two guests](../test/results/operations.md#rolling-reboot) · [Observations](../test/results/rolling-reboot.json)
 
 [한국어](operations.ko.md) · [Quick start](../README.md#quick-start) · [Security](../SECURITY.md)
@@ -48,8 +50,8 @@ The CLI locks local lifecycle operations by OS account and container name. Indep
 
 1. On link loss, compare both roles and replication IDs. If **both are primary**, block application traffic to the old primary at the infrastructure layer. Preserve both copies and the acknowledgement log. A failed administrator login can coexist with a working replication socket.
 2. For planned maintenance on a healthy pair, use `switch`. If contact is lost during the switch, establish actual roles and persistence on both hosts before sending more writes.
-3. After a failure, isolate the previous writer first. On the replica, `promote` without acceptance describes the risk. Even a small offset gap can contain an important write. A manual promotion can discard acknowledged writes. Never let a restarted old primary accept traffic.
-4. Run `rejoin` on the returning node without confirmation. Review keys and the chosen primary. With `--yes`, a new snapshot must complete and pass `valkey-check-rdb` before the node follows the peer. Keep a separate copy off the machine and recover business records manually. The snapshot can contain all user data.
+3. After a failure, isolate the previous writer first. On the replica, `promote --plan` shows the proposed recovery and the risk. Even a small offset gap can contain an important write. A manual promotion can discard acknowledged writes. Never let a restarted old primary accept traffic.
+4. [Open the former primary on loopback](recovery.md#bringing-back-the-old-primary) and run `rejoin` without confirmation. Review keys and the chosen primary. With `--yes`, a new snapshot must complete and pass `valkey-check-rdb` before the node follows the peer. Keep a separate copy off the machine and recover business records manually. The snapshot can contain all user data.
 
 ```sh
 bin/valkeyduet check --json

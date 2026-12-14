@@ -53,6 +53,15 @@ load and killed the primary six times with the link healthy. It checked
 acknowledged keys, dual-primary detection, the preview before a destructive
 rejoin and the saved RDB. [Transition results](transitions.json).
 
+## Loss of the original writer
+
+[Two manual recovery drills](manual-recovery.md) · [Observations](manual-recovery.json)
+
+We killed the original processes and halted A, confirmed that B stayed
+in its existing role, explicitly authorized recovery and rejoined A on
+its original disk. Both copies contained the expected three values.
+The two samples did not exercise concurrent traffic or a destroyed disk.
+
 ## Rolling reboot
 
 [Machine-readable observations and source hashes](rolling-reboot.json)
@@ -70,7 +79,10 @@ The writer was idle during each reboot.
 | Reboot B | `v2` | `v3` |
 | Reboot A | `v3` | `v4` |
 
-A kept the primary role, including when it restarted after B. The check on A still reported local_primary = 1. No application traffic was redirected.
+Each Valkey unit remained inactive after its host rebooted. We confirmed
+the container was absent and started the original unit manually, using the
+same role, after verifying the peer. A kept the primary role. The probe on
+A reported `local_primary = 1`. No application traffic was redirected.
 
 These are orderly guest restarts with intact disks. They do not establish
 availability under load, safety after a simultaneous outage or recovery

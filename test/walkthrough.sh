@@ -19,9 +19,11 @@ run() {
 }
 # up NODE ROLE: the real `valkeyduet up` with the rig's options
 up() {
-  local n=$1 r=$2 l=a; [ "$n" = 2 ] && l=b
-  echo "[server $n]\$ valkeyduet up --role $r --peer SERVER-$((3 - n)) --announce SERVER-$n --secret-file duet.secret"
-  node_up $l "$r" 2>&1 | sed 's/^/    /'; echo "    [exit ${PIPESTATUS[0]}]"
+  local n=$1 r=$2 l=a rc; shift 2; [ "$n" = 2 ] && l=b
+  echo "[server $n]\$ valkeyduet up --role $r --peer SERVER-$((3 - n)) --announce SERVER-$n --secret-file duet.secret${*:+ $*}"
+  node_up $l "$r" "$@" 2>&1 | sed 's/^/    /'
+  rc=${PIPESTATUS[0]}; echo "    [exit $rc]"
+  [ "$rc" = 0 ] || exit 1
 }
 note() { echo; echo "## $*"; }
 
@@ -74,15 +76,29 @@ note "6. the primary (server 2) dies"
 echo "[server 2]\$ $CT kill valkeyduet    # stands in for a server that lost power"; $CT kill -s KILL ${RIG}-b >/dev/null; sleep 2
 run 1 status --timeout 3
 run 1 promote
-run 1 promote --accept-data-loss
+[ "$($CT inspect -f '{{.State.Running}}' "$RIG-b")" = false ] || exit 1
+echo "[server 1] lab fence verified, server 2 is stopped"
+(umask 077; run 1 promote --plan > "$WORK/plan")
+sed 's/^    Confirmation code: .*/    Confirmation code: [private]/' "$WORK/plan"
+code=$(sed -n 's/^    Confirmation code: //p' "$WORK/plan")
+[ -n "$code" ] || exit 1
+run 1 promote --accept-data-loss --confirm "$code" --peer-fenced LAB-01 |
+  sed 's/--confirm [0-9a-f][0-9a-f]*/--confirm "$CODE"/'
+unset code
+rm -f "$WORK/plan"
+[ "$(role a)" = master ] || exit 1
 run 1 cli set order:1 taken-by-server-1-after-the-promote
 
-note "7. the old primary (server 2) comes back: two primaries, then rejoin"
-echo "[server 2]\$ $CT start valkeyduet"; $CT start ${RIG}-b >/dev/null; $P until b 30 PONG ping >/dev/null
+note "7. inspect the old primary on loopback, then rejoin and restore normal access"
+run 2 down
+up 2 primary --for-rejoin
 run 2 status
-run 2 cli set order:2 taken-by-server-2-after-it-came-back
+run 2 cli set order:2 simulated-divergence-on-loopback
 run 2 rejoin
 run 2 rejoin --yes
+[ "$(role b)" = slave ] || exit 1
+run 2 down
+up 2 replica
 run 2 status
 run 2 verify --wait 30
 run 2 cli exists order:2

@@ -60,14 +60,19 @@ python3 test/probe.py load --node guest-ID --out round1.ack \
    switching, kill only the disposable writer container with SIGKILL
    during the first two seconds. Confirm that the container has stopped
    and cannot restart. Count keys on the surviving replica before promoting.
-4. Confirm the replication link is down. Preview `promote` on the replica.
-   **Only after fencing** the former writer, run `promote --accept-data-loss`
-   and write a marker. Keep clients fenced throughout the next step.
-5. Start the old container in isolation from clients. Expect `split_brain`
+4. Confirm the replication link is down and the former writer is
+   independently fenced. Run `promote --plan` on the replica and inspect
+   the position. Complete the [confirmation steps](recovery.md) using the
+   same name. Write a test marker. Keep application clients fenced.
+
+5. Using the same volume and settings, [open the old primary on
+   loopback](recovery.md#bringing-back-the-old-primary). Expect `split_brain`
    in `check --json`. Preview `rejoin` there and confirm that both primaries
    remain visible. With the winner chosen, run `rejoin --yes` on the old
    writer, validate the saved RDB and confirm that the marker appears there.
    Check roles, run `verify` and record counts before the next round.
+   Recreate a normal replica and confirm both health checks before any
+   further role changes.
 
 Pass the same `--name` on every CLI invocation. The recorded six stops
 alternated A and B with WAIT timeouts 0, 100, 0, 100, 100 and 0 ms.

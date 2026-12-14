@@ -1,7 +1,7 @@
 {
   "engine": "valkey",
   "tool": "valkeyduet",
-  "started": "2026-12-14T17:56:42+00:00",
+  "started": "2026-12-14T22:37:07+00:00",
   "guests": 2,
   "os": "Rocky Linux 9.8",
   "runtime": "rootless Podman 5.8.2",
@@ -59,7 +59,9 @@
         "tool": "valkeyduet"
       },
       "verified": true,
-      "boot_id_changed": true
+      "boot_id_changed": true,
+      "automatic_start": false,
+      "manual_unit_start": true
     },
     {
       "event": "reboot_a",
@@ -86,9 +88,11 @@
         "tool": "valkeyduet"
       },
       "verified": true,
-      "boot_id_changed": true
+      "boot_id_changed": true,
+      "automatic_start": false,
+      "manual_unit_start": true
     }
   ],
-  "source_sha256": "981f85c9663895773b8cd2bc89ea4d4c8ee40aecc7ed27260e777d248b6179c3",
-  "finished": "2026-12-14T18:03:37+00:00"
+  "source_sha256": "051c1fc4aef3fa1bcc5bc1084b5cd9f201ba20814bda3c9e0d03367c27529b3c",
+  "finished": "2026-12-14T22:40:16+00:00"
 }

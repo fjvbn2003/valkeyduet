@@ -15,6 +15,7 @@ PREFIX = "vd"
 CONTAINERS = "a b wipe look try".split()
 VOLUMES = "a-data b-data".split()
 NETWORKS = "link lan-a lan-b".split()
+UNITS = ("b",)
 BASE = Path(os.environ.get(TOOL.upper() + "_TEST_DIR") or Path(__file__).resolve().parents[1] / ".work")
 PATTERN = re.compile(PREFIX + "-[a-f0-9]{24}")
 
@@ -81,7 +82,81 @@ def remove_resources(runtime, run):
         engine("image", "rm", tag)
 
 
-def clean(directory, owner=None):
+def user_units():
+    home = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+    check(home.is_absolute(), "expected an absolute user config directory")
+    return (home / "containers" / "systemd").resolve()
+
+
+def manager(*args, required=True):
+    return subprocess.run(
+        ["systemctl", "--user", *args],
+        check=required,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        timeout=180,
+    ).returncode
+
+
+def install_units(directory, names):
+    check(
+        names and all(name in {directory.name + "-" + s for s in UNITS} for name in names),
+        "unexpected test unit",
+    )
+    units = user_units()
+    units.mkdir(parents=True, exist_ok=True)
+    for name in names:
+        source = directory / "quadlet" / (name + ".container")
+        check(stat.S_ISREG(source.lstat().st_mode), "expected a generated unit")
+        target = units / source.name
+        check(
+            not os.path.lexists(target) and manager("cat", name + ".service", required=False) != 0,
+            "a unit already uses this name",
+        )
+        # Keep enough information to clean up even after a SIGKILL. Creating a
+        # symlink is exclusive and leaves the generated file in the private run.
+        with source.with_suffix(".link").open("x") as f:
+            f.write(str(target))
+        target.symlink_to(source)
+    manager("daemon-reload")
+
+
+def remove_units(directory):
+    pending = []
+    for suffix in UNITS:
+        source = directory / "quadlet" / f"{directory.name}-{suffix}.container"
+        record = source.with_suffix(".link")
+        if not os.path.lexists(record):
+            continue
+        check(stat.S_ISREG(record.lstat().st_mode), "expected a unit record")
+        target = user_units() / source.name
+        check(record.read_text() == str(target), "test unit directory changed")
+        check(
+            target.is_symlink() and os.readlink(target) == str(source),
+            "test unit was removed or replaced, inspect it before cleanup",
+        )
+        pending.append((source, target, record))
+    for source, target, record in pending:
+        service = source.stem + ".service"
+        # A generator interrupted before daemon-reload may have no loaded unit.
+        stopped = manager("stop", service, required=False)
+        check(stopped in (0, 5), "could not stop " + service)
+        if stopped == 0:
+            # systemd can unload a successful transient unit immediately.
+            # reset-failed on a cleanly stopped unit can itself return 1.
+            failed = manager("is-failed", service, required=False)
+            check(failed in (0, 1), "could not inspect " + service)
+            if failed == 0:
+                manager("reset-failed", service)
+        check(target.is_symlink() and os.readlink(target) == str(source), "unit changed during cleanup")
+        target.unlink()
+        record.unlink()
+    if pending:
+        manager("daemon-reload")
+
+
+def validate_run(directory, owner):
     check(PATTERN.fullmatch(directory.name), "invalid test run name")
     check(directory.parent == BASE.resolve() and not BASE.is_symlink(), "refusing another test root")
     expected = identity(directory)
@@ -92,7 +167,7 @@ def clean(directory, owner=None):
         data["identity"] == expected and data["runtime"] in ("podman", "docker"), "test identity changed"
     )
     pid = data["owner"]
-    check(type(pid) is int and pid > 1, "invalid owner")
+    check(type(pid) is int and 1 < pid <= 2**31 - 1, "invalid owner")
     if owner is None:
         try:
             os.kill(pid, 0)
@@ -102,7 +177,13 @@ def clean(directory, owner=None):
             raise ValueError("the test process is still active")
     else:
         check(pid == owner == os.getppid(), "only the starting shell can finish this run")
-    remove_resources(data["runtime"], directory.name)
+    return data["runtime"], expected
+
+
+def clean(directory, owner=None):
+    runtime, expected = validate_run(directory, owner)
+    remove_units(directory)
+    remove_resources(runtime, directory.name)
     check(identity(directory) == expected, "directory changed during cleanup")
     shutil.rmtree(directory)
 
@@ -110,6 +191,14 @@ def clean(directory, owner=None):
 def main(args):
     if args[0] == "new":
         create(args[1], int(args[2]))
+    elif args[0] in ("link", "detach"):
+        directory = Path(args[1])
+        runtime, _ = validate_run(directory, int(args[2]))
+        check(runtime == "podman", "Quadlet requires Podman")
+        if args[0] == "link":
+            install_units(directory, args[3:])
+        else:
+            remove_units(directory)
     elif args[0] == "finish":
         clean(Path(args[1]), int(args[2]))
     elif args[0] == "clean":

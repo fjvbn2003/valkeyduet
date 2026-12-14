@@ -1,5 +1,9 @@
 # Measured scenarios
 
+> **Historical test output.** Command lines and boot settings in these logs
+> refer to the versions listed below. Use the current [recovery guide](recovery.md)
+> for fencing, confirmation, restarts and rejoining.
+
 `test/scenarios.sh` starts two Valkey nodes with the real `valkeyduet up`,
 breaks them in eleven ways, checks `bundle` and `load`, and prints what it
 measured. This page describes each scenario, quotes the output of one run on
@@ -642,6 +646,15 @@ close to the compressed size the registry lists for the arm64 image
 write the layers differently; what is inside the files was not examined.
 
 ## Other checks
+
+### t13 Conflicting startup and a damaged AOF segment
+
+Run `test/scenarios.sh t13` on a disposable pair. A second `up` targets
+an incorrect peer and must leave the live node configuration unchanged.
+After one acknowledged value is present on both nodes, stop the primary
+and append three invalid bytes to its incremental log. Startup must fail
+before serving. Compare the damaged file's SHA-256 before and after startup
+and read the original value on the replica. Neither copy may change.
 
 ### Data in a host directory (`test/hostdir.sh`)
 

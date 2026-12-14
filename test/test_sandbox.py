@@ -154,6 +154,101 @@ class SandboxTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.preserved()
 
+    def install_unit(self, collision=False):
+        manager = self.root / "systemctl"
+        manager.write_text('#!/bin/sh\necho "manager $*" >> "$LOG"\n[ "$2" != cat ]\n')
+        manager.chmod(0o700)
+        result = self.call(
+            "bash",
+            "-uc",
+            """. test/lib.sh
+trap - EXIT
+mkdir -p "$WORK/quadlet" "$HOME/.config/containers/systemd"
+name="$RIG-b"
+echo '[Container]' > "$WORK/quadlet/$name.container"
+if [ "$COLLIDE" = 1 ]; then
+  echo original > "$HOME/.config/containers/systemd/$name.container"
+fi
+echo "$WORK"
+python3 test/sandbox.py link "$WORK" "$$" "$name"
+rc=$?
+exit "$rc"
+""",
+            COLLIDE=str(int(collision)),
+            **{TOOL.upper() + "_RUNTIME": "podman"},
+        )
+        directory = Path(result.stdout.splitlines()[0])
+        self.assertEqual(result.returncode, int(collision), result.stderr)
+        target = self.root / ".config/containers/systemd" / (directory.name + "-b.container")
+        return directory, target
+
+    def test_interrupted_quadlet_is_removed_before_runtime_cleanup(self):
+        directory, target = self.install_unit()
+        self.assertTrue(target.is_symlink())
+        result = self.call("make", "clean", RUN=directory.name)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(os.path.lexists(target))
+        log = self.log.read_text()
+        self.assertIn(f"manager --user stop {target.stem}.service", log)
+        self.assertIn(f"manager --user reset-failed {target.stem}.service", log)
+        self.assertIn("manager --user daemon-reload", log)
+        self.assertLess(log.index("manager --user stop"), log.index("container ls"))
+        self.preserved()
+
+    def test_unloaded_unit_can_be_cleaned_after_generator_failure(self):
+        directory, target = self.install_unit()
+        manager = self.root / "systemctl"
+        manager.write_text(
+            '#!/bin/sh\necho "manager $*" >> "$LOG"\ncase "$2" in stop) exit 5;; reset-failed) exit 1;; esac\n'
+        )
+        result = self.call("make", "clean", RUN=directory.name)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(os.path.lexists(target))
+        self.assertNotIn("manager --user reset-failed", self.log.read_text())
+        self.preserved()
+
+    def test_inactive_unit_does_not_have_a_failure_to_reset(self):
+        directory, target = self.install_unit()
+        manager = self.root / "systemctl"
+        manager.write_text(
+            '#!/bin/sh\necho "manager $*" >> "$LOG"\n'
+            'case "$2" in is-failed|reset-failed) exit 1;; esac\n'
+        )
+        result = self.call("make", "clean", RUN=directory.name)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(os.path.lexists(target))
+        self.assertIn(f"manager --user is-failed {target.stem}.service", self.log.read_text())
+        self.assertNotIn("reset-failed", self.log.read_text())
+        self.preserved()
+
+    def test_existing_unit_is_never_replaced_or_stopped(self):
+        directory, target = self.install_unit(collision=True)
+        self.assertEqual(self.call("make", "clean", RUN=directory.name).returncode, 0)
+        self.assertEqual(target.read_text(), "original\n")
+        self.assertNotIn("manager --user stop", self.log.read_text())
+        self.preserved()
+
+    def test_replaced_unit_is_never_stopped_or_dereferenced(self):
+        directory, target = self.install_unit()
+        target.unlink()
+        target.symlink_to(self.sentinel)
+        result = self.call("make", "clean", RUN=directory.name)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn("manager --user stop", self.log.read_text())
+        self.assertNotIn("container ls", self.log.read_text())
+        self.assertTrue(target.is_symlink())
+        self.assertTrue(directory.is_dir())
+        self.preserved()
+
+    def test_changed_config_home_cannot_hide_an_active_unit(self):
+        directory, target = self.install_unit()
+        result = self.call("make", "clean", RUN=directory.name, XDG_CONFIG_HOME=str(self.root / "other"))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertTrue(target.is_symlink())
+        self.assertTrue(directory.is_dir())
+        self.assertNotIn("container ls", self.log.read_text())
+        self.preserved()
+
 
 if __name__ == "__main__":
     unittest.main()

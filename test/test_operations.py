@@ -137,27 +137,6 @@ class TransitionSafety(unittest.TestCase):
                     self.command(self.args)
                 ask.assert_not_called()
 
-    def test_promote_aborts_if_replication_resumed_during_the_probe(self):
-        ask = mock.Mock()
-        with mock.patch.dict(self.command.__globals__, ask=ask, say=mock.Mock(), describe=str,
-                             try_facts=mock.Mock(return_value=(None, "connection timed out")),
-                             facts=mock.Mock(side_effect=[self.replica, dict(self.replica, link="up")]),
-                             die=mock.Mock(side_effect=SystemExit(1))):
-            with self.assertRaises(SystemExit):
-                tool["cmd_promote"](self.args)
-            ask.assert_not_called()
-
-    def test_promote_refuses_an_incomplete_copy(self):
-        for field in ("loading", "syncing"):
-            ask = mock.Mock()
-            with mock.patch.dict(self.command.__globals__, ask=ask, say=mock.Mock(), describe=str,
-                                 try_facts=mock.Mock(return_value=(None, "unreachable")),
-                                 facts=mock.Mock(return_value=dict(self.replica, **{field: True})),
-                                 die=mock.Mock(side_effect=SystemExit(1))):
-                with self.assertRaises(SystemExit):
-                    tool["cmd_promote"](self.args)
-                ask.assert_not_called()
-
     def test_rejoin_without_confirmation_never_changes_a_disconnected_replica(self):
         ask = mock.Mock(side_effect=AssertionError("attempted to mutate the replica"))
         with mock.patch.dict(self.command.__globals__, ask=ask, say=mock.Mock(), describe=str,

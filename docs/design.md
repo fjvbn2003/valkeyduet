@@ -53,7 +53,7 @@ moves safe and short:
 | Situation | Command | Loses writes? |
 |---|---|---|
 | Both nodes up, you want the other one to be primary | `switch` | No (t02) |
-| The primary is gone | `promote --accept-data-loss` on the replica | Possibly: whatever the replica had not received (t03) |
+| The primary is gone | [Manual promotion](recovery.md) on the replica | Possibly: whatever the replica had not received (t03) |
 | The old primary is back | `rejoin --yes` on the old primary | Everything only the old primary has; a snapshot is kept (t04) |
 
 ## The server settings and why
@@ -110,7 +110,20 @@ restart unless the config file is rewritten. A container is always restarted
 with the arguments it was created with. A node that was created as primary,
 later became a replica, and then restarts must not come back as a primary.
 
-So the role lives in the data directory, in `/data/valkeyduet.conf`:
+The current entrypoint checks the stored role on every launch. A fresh
+primary consumes its bootstrap marker before serving. A saved primary
+requires the peer to identify as a disconnected replica of this advertised
+address with no downstream replicas, active synchronization or failover.
+An existing volatile primary stays down. Snapshot-only primary restarts
+require a valid RDB checksum and matching replication history. Comparing
+offsets as decimal strings avoids losing precision above 2^53. AOF starts
+require a regular manifest and a successful `valkey-check-aof` on that
+manifest and its segments. The generated settings refuse truncated tails.
+The check reads the full log and can add startup I/O. A structurally valid
+log can still lack recent writes or be an older copy. Confirm the recovery
+point against independent records before allowing replication to resume.
+
+The role lives in the data directory, in `/data/valkeyduet.conf`.
 
 - `up` writes it once, in a throwaway container, from `--role`. If the file
   exists, `--role` is ignored and `up` says so.
@@ -185,24 +198,24 @@ they get `READONLY`.
 
 ## promote
 
-`promote` is for a primary that is gone. It prints how long the link has been
-down and the offset at which this replica stopped, says that writes after that
-offset are lost to the pair, and does nothing unless `--accept-data-loss` is
-given. Then it runs `REPLICAOF NO ONE` and `CONFIG REWRITE`.
+Use the [manual recovery procedure](recovery.md). Previewing the operation
+issues a code bound to this candidate, its running Valkey instance, its
+replication history and position, the configured peer and the write policy.
+The CLI checks for a network outage, rejects a live replication link or
+failed login, then checks again before changing roles. It validates the
+local state and sends `REPLICAOF NO ONE` and `CONFIG REWRITE` on the same
+connection. If any command fails, inspect both roles before retrying.
 
-It refuses while the primary is reachable or the replication connection
-still reports up. A failed administrator login alone cannot establish that
-the replication connection is down. `--force` bypasses the reachability
-checks. Even with that override, an incomplete or loading replica cannot
-take over. The role and process ID are read again before promotion.
-
-It cannot stop the old primary from coming back. There is no fencing: if the
-old primary's server is restarted, it starts as a primary, with its data, and
-accepts writes (t04). Run `rejoin` there before applications can reach it, or
-keep it stopped until then.
+Prevent the former primary from restarting or serving clients independently.
+The incident ID records an operator's decision. It cannot stop a process.
+New containers have no automatic restart. New units use `Restart=no` and
+have no target for boot. A runtime start uses the generated entrypoint.
+A superseded primary must be opened using `up --for-rejoin` for local
+inspection. Older scripts and direct administrator commands can still
+bypass these checks.
 
 With `--require-replica` a promoted node has no replica and refuses writes
-(t06). `promote --solo` lifts that until the node's next restart.
+(t06). Supplying `--solo` in both steps relaxes that policy until restart.
 
 ## rejoin
 
@@ -264,7 +277,7 @@ when it has no replica.
 | Replica stopped or killed | primary keeps accepting writes | first write refused 143 ms after the stop and 23 ms after a kill on the x86_64 host, 105 ms and 35 ms on the arm64 host |
 | Link cut, replica alive | primary keeps accepting (t06: 4125 and 3078 writes in 22 s, none refused) | writes accepted for about 10 s more (`min-replicas-max-lag`), then refused: first refusal 10520 ms and 9432 ms after the cut |
 | Primary dies after the link broke | every write acknowledged after the break is lost (t03, killed 2 s after the break: 417 of 976 acknowledged writes, and 286 of 654) | the writes of those first seconds are lost (t03, killed 15 s after the break: 2019 writes, and 1482), later ones were refused |
-| Replica promoted while alone | accepts writes | refuses writes until `promote --solo` |
+| Replica promoted while alone | accepts writes | refuses writes unless `--solo` is confirmed |
 | Error the client sees | none | `NOREPLICAS Not enough good replicas to write.` |
 
 `--require-replica` trades availability for a bound on how much can be lost:

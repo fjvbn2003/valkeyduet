@@ -2,9 +2,9 @@
 
 [![CI](https://github.com/fjvbn2003/valkeyduet/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/fjvbn2003/valkeyduet/actions/workflows/ci.yml)
 
-[한국어](README.ko.md) · [Quick start](#quick-start) · [Monitoring and recovery](docs/operations.md) · [Network partition lab](https://github.com/fjvbn2003/duet-lab) · [Two-VM trial](test/results/operations.md)
+[한국어](README.ko.md) · [Quick start](#quick-start) · [Monitoring and recovery](docs/operations.md) · [Network partition lab](https://github.com/fjvbn2003/duet-lab) · [Two-VM trial](test/results/operations.md) · [Two manual recovery drills](test/results/manual-recovery.md)
 
-[Replay the outage](https://fjvbn2003.github.io/duet-lab/?engine=valkey) · [Compare 12 tools](https://fjvbn2003.github.io/duet-lab/tools.html?tool=valkeyduet) · [Contribute](CONTRIBUTING.md) · [Branches](BRANCHING.md)
+[Replay the outage](https://fjvbn2003.github.io/duet-lab/?engine=valkey) · [Restore drill](https://fjvbn2003.github.io/duet-lab/recovery.html?engine=valkey) · [Compare 12 tools](https://fjvbn2003.github.io/duet-lab/tools.html?tool=valkeyduet) · [Contribute](CONTRIBUTING.md) · [Branches](BRANCHING.md)
 
 **Move writes between two Valkey servers on your terms.** Use a planned
 `switch` for maintenance, inspect the risk before a manual `promote`,
@@ -15,7 +15,7 @@ third voter or automatic failover.
 > **Read this first.**
 >
 > - **There is no automatic failover.** When the primary dies, writes stop
->   until a person runs `valkeyduet promote` on the replica. Two nodes cannot
+>   until a person confirms [manual recovery](docs/recovery.md) on the replica. Two nodes cannot
 >   tell a dead peer from a cut link, and a replica that promotes itself on a
 >   cut link gives you two primaries.
 > - **Acknowledged writes can be lost.** Replication is asynchronous: a write
@@ -32,9 +32,11 @@ third voter or automatic failover.
 >   give no guarantee for another connection or workload. In a [later test
 >   with the link still connected](test/results/acknowledgements.md), **9 of
 >   3,100 acknowledged keys were missing** with 100 kB values in batches of 50.
-> - **A primary that comes back after a promote still acts as a primary.**
->   Nothing fences it. `rejoin` turns it into a replica and discards what only
->   it had; a snapshot is kept, nothing merges it back.
+> - **Keep the former primary isolated.** A saved primary now checks its
+>   replica before starting. This cannot fence an existing process or an
+>   older installation. [Open the returning copy on container loopback](docs/recovery.md#bringing-back-the-old-primary)
+>   to review its keys. Rejoining saves a snapshot before replacing its data.
+
 > - **Clients are not redirected.** The application has to know both
 >   addresses.
 >
@@ -109,13 +111,12 @@ bin/valkeyduet load valkeyduet-image.tar # on each server, after copying both fi
 Then:
 
 ```sh
-bin/valkeyduet secret > duet.secret      # once; copy the same file to both servers
-chmod 600 duet.secret
+(umask 077; set -C; bin/valkeyduet secret > duet.secret)  # generate once and distribute privately to both hosts
 
 # on server 1
-bin/valkeyduet up --role primary --peer server-2 --secret-file duet.secret --data /srv/valkeyduet
+bin/valkeyduet up --role primary --peer server-2 --announce server-1 --secret-file duet.secret --data /srv/valkeyduet
 # on server 2
-bin/valkeyduet up --role replica --peer server-1 --secret-file duet.secret --data /srv/valkeyduet
+bin/valkeyduet up --role replica --peer server-1 --announce server-2 --secret-file duet.secret --data /srv/valkeyduet
 
 bin/valkeyduet status
 bin/valkeyduet verify
@@ -176,16 +177,19 @@ primary, is in [examples/README.md](examples/README.md).
 ### Started by systemd (rootless Podman)
 
 ```sh
-bin/valkeyduet quadlet --role replica --peer server-1 --secret-file duet.secret --data /srv/valkeyduet
+bin/valkeyduet quadlet --role replica --peer server-1 --announce server-2 --secret-file duet.secret --data /srv/valkeyduet
 systemctl --user daemon-reload
 systemctl --user start valkeyduet
 loginctl enable-linger "$USER"     # without this the container stops when you log out
 ```
 
 Measured on the x86_64 host (t11): systemd started the generated unit, the
-node followed the primary, and `switch` and `verify` worked against it. A separate
-[rolling reboot test](test/results/operations.md#rolling-reboot) confirmed
-that both guest services returned with their original roles.
+node followed the primary, and `switch` and `verify` worked against it.
+
+New units stay stopped after reboot. Lingering keeps the user session
+available. Check the peer and both roles before starting the unit manually.
+See the [earlier restart policy test](test/results/operations.md#rolling-reboot)
+and [upgrade instructions](docs/recovery.md).
 
 ## Monitor an existing pair
 
@@ -218,7 +222,7 @@ default `valkeyduet`). Only `switch` changes anything on the other node.
 | `check [--json] [--max-lag-bytes N]` | Read-only replication checks. Also accepts `--prometheus`. |
 | `status [--json]` | Roles and the Valkey version of both nodes, the replication link, how many bytes the replica is behind, and the time a canary takes to reach the replica. Exit 0 healthy, 1 degraded. |
 | `switch` | Planned exchange of roles with Valkey's `FAILOVER`. Needs both nodes. Run it on either one. |
-| `promote --accept-data-loss [--solo]` | The primary is gone: this replica becomes the primary. Without the option it only explains what can be lost. |
+| `promote --plan [--solo]` | Review the candidate and loss risk. Complete [operator confirmation](docs/recovery.md) to change the role. |
 | `rejoin [--yes]` | This node, a former primary, becomes a replica of the peer. Without `--yes` it only shows what this node has that the peer does not. With it, a snapshot is kept first. |
 | `verify [--wait N] [--ignore-ttl] [--json]` | Compares every key with the peer's: type, content, expiry. Exit 0 identical, 1 different. |
 | `cli [ARGS]` | `valkey-cli` on this node as the local admin. |
@@ -232,10 +236,11 @@ default `valkeyduet`). Only `switch` changes anything on the other node.
 `--backlog-size`, `--repl-timeout`, `--extra-config` and `--replace-data`.
 Every command that touches a container takes `--runtime podman|docker`.
 
-`--announce HOST[:PORT]` is the address at which the other node reaches this
-one. Set it when that differs from what the other node sees on an incoming
-connection (NAT, some rootless Podman networks). `switch` checks this before
-it changes anything and says so if the address is wrong.
+`--announce HOST[:PORT]` must match the address the other node uses in
+`--peer`. Set it on both nodes. A saved primary checks this address on
+its replica before serving clients. Start the replica first after a full
+outage. Use the [restart and fencing instructions](docs/recovery.md)
+before upgrading, replacing a volume or bringing back the former primary.
 
 ## Changing roles
 
@@ -244,8 +249,8 @@ There are three ways, and they differ in what they can lose.
 | Situation | Command | Loses writes? |
 |---|---|---|
 | Both nodes up, the other one should be primary (maintenance, reboot) | `switch`, on either node | No (t02) |
-| The primary is gone | `promote --accept-data-loss`, on the replica | Whatever the replica had not received (t03) |
-| The old primary is back and there are two primaries | `rejoin --yes`, on the old primary | Everything only the old primary has; a snapshot is kept (t04) |
+| The primary is gone | [Manual recovery](docs/recovery.md) on the replica | Whatever the replica had not received (t03) |
+| A former primary returns after promotion | [`up --for-rejoin`](docs/recovery.md#bringing-back-the-old-primary), review differences, then `rejoin --yes` | Keys only on the old primary are saved in a snapshot before replacement |
 
 ### switch
 
@@ -271,29 +276,34 @@ could, eight switches on each host (t02):
 After a switch both nodes store their new role in the data directory.
 Restarting both containers did not undo it (t02).
 
-### promote
+### Operator-confirmed promotion
 
-```text
-$ bin/valkeyduet promote --accept-data-loss
-this node: replica of 10.94.0.11:6379, Valkey 9.2.2, 1000 keys
-the primary: unreachable (Could not connect to Valkey at 10.94.0.11:6379: Connection timed out)
-the link to the primary has been down for 8 s; this node stopped at replication offset 35985
-Replication is asynchronous. Writes the primary accepted after that offset are not on this node,
-and this node cannot know how many there are. They are lost to the pair when this node takes over.
-PROMOTED: this node is now the primary
-When the old primary returns it still believes it is the primary. Before applications reach it,
-run `valkeyduet rejoin` there.
+A disconnected replica stays in that role. Pause application writes. Use
+independent power or management controls to prevent the old writer from
+serving clients or restarting. Record its identity and the evidence. The
+record ID documents your decision. This tool cannot enforce an external fence.
+
+Run the following on the replica. **Stop after the first command.** Review
+the candidate (run ID, replication history and offset), backups and client acknowledgements.
+If the loss is unacceptable, leave writes paused.
+
+```sh
+bin/valkeyduet promote --plan
 ```
 
-Without `--accept-data-loss` it prints the first five lines and
-`Nothing changed. Run again with --accept-data-loss to promote this node.`,
-and exits with status 1.
+Confirm once within five minutes on the same host, as the same user and
+with the same options. Enter the displayed code and a non-secret incident
+or change reference on separate lines.
 
-`promote` refuses while the primary is reachable, because `switch` does the
-same without loss. It cannot keep the old primary away: nothing fences it.
-If that server comes back, it comes back as a primary with its data and
-accepts writes. Keep it stopped, or keep applications away from it, until
-you have run `rejoin` there.
+```sh
+read -r CODE
+read -r RECORD
+bin/valkeyduet promote --confirm "$CODE" --peer-fenced "$RECORD" --accept-data-loss
+```
+
+Follow the [recovery and upgrade procedure](docs/recovery.md) to rejoin
+the old node. Compare both copies and reconcile client acknowledgements
+before routing writes.
 
 ### rejoin
 
@@ -350,7 +360,8 @@ healthy or 2 s after it broke, and the default with a 15 s gap.
 `min-replicas-max-lag 10`. This checks recent contact and cannot guarantee
 a maximum loss. With one node down, the other one eventually refuses
 writes with `NOREPLICAS Not enough good replicas to write.`, also after a
-`promote`, until you run `promote --solo`.
+`promote`. Only if you accept the risk of writing without a replica,
+[use `--solo` in both confirmation steps](docs/recovery.md).
 
 A client that must know that one particular write reached the replica sends
 `WAIT 1 <ms>` after it and treats a reply of 0 as "not confirmed". Measured
@@ -367,28 +378,22 @@ keys even with a connected link. Keep a separate client receipt log.
 
 ## Persistence
 
-The replica copies whatever the primary has, including nothing.
+A replica can copy an empty or older data set from a restarted primary.
+Start the replica first and compare histories before resuming application writes.
+Both roles use `--restart no`. A missing role file blocks a container restart.
 
-| `--persistence` | Primary killed and restarted | Clean restart |
+| `--persistence` | Checks before serving as a saved primary | Remaining risk |
 |---|---|---|
-| `aof` (default) | all 1000 keys back on both nodes (killed 2 s after the last write) | all keys back |
-| `rdb` | back to the last snapshot: 500 newer keys lost, **and the replica, which had them, was set back too** | all keys back (Valkey saves on shutdown) |
-| `none` | **empty, and the replica was emptied** (1435 ms after the restart on x86_64, 1322 ms on arm64) | the same |
+| `aof` (default) | Validate the AOF manifest and segments, then check the expected disconnected replica | An acknowledged write may still be absent from the file |
+| `rdb` | Validate the snapshot checksum and require the same replication ID and exact offset as the replica | A missing history or harmless offset difference also blocks the restart |
+| `none` | Refuse to restart a saved primary | A volatile node loses its memory when it stops |
 
-Measured in t07, with the same outcome on both hosts. With `aof` Valkey writes
-the file to disk once a second (`appendfsync everysec`, its default), so a
-kill can cost the last second; that window is general knowledge and was not
-measured. So:
-
-- With `none`, a primary must never restart on its own. valkeyduet creates
-  that container without a restart policy, but a reboot or an operator can
-  still start it. Promote the replica first.
-- A node with `none` still loads a `dump.rdb` that lies in its data
-  directory. In t07 a snapshot made by hand brought 500 old keys back on both
-  nodes after a restart.
-- A data directory that was wiped is caught: the node finds no role file and
-  refuses to start, and the replica keeps its data. The way out is `promote`
-  on the replica, then `up --role replica` on the wiped node (t07).
+In the current t07 drill a snapshot held 1,000 keys and the replica had
+1,500. Startup was refused and the replica kept all 1,500. A clean RDB
+shutdown with matching positions allowed a restart. Earlier versions
+[reproduced the rollback](docs/scenarios.md#t07-persistence-traps).
+Never reuse a blank volume as a replacement primary. Preserve the survivor
+and review [manual recovery](docs/recovery.md).
 
 How a restarted node catches up also depends on this setting. A node that
 loaded its data from the append-only file needed a complete copy afterwards
@@ -397,6 +402,9 @@ stopped (t07, t08). With a large data set that is the difference between
 seconds and a full transfer.
 
 ## Failure scenarios
+
+The following table records the earlier version. Its t04 and t07 entries
+show the failures the current startup checks are designed to prevent.
 
 `test/scenarios.sh`, one run per column: 92 ok, 0 failed in 873 s on
 x86_64 with rootless Podman, and 87 ok, 0 failed in 764 s on arm64 with
@@ -419,7 +427,7 @@ differ, is in [docs/scenarios.md](docs/scenarios.md).
 | t02 | Acknowledged writes missing after those switches | 0 of 592277 | 0 of 60871 |
 | t03 | Primary killed (SIGKILL) under load, link healthy: acknowledged writes missing on the replica, 8 runs | 0 of 557902 | 0 of 67114 |
 | t03 | Primary loses the link, serves its client 2 s more, is killed | 417 of 976 acknowledged writes missing | 286 of 654 |
-| t03 | `promote --accept-data-loss` with the primary dead | 4082 ms, most of it waiting for the dead peer | 3548 ms |
+| t03 | Manual promotion after primary loss (earlier release) | 4082 ms, most of it waiting for the dead peer | 3548 ms |
 | t04 | Old primary returns after a promote: two primaries. `rejoin --yes` there | full resync, link up after 965 ms; its own keys gone, all in the snapshot | full resync, 365 ms |
 | t05 | Link cut for 15 s and for 75 s, writes meanwhile. Replica complete after the link returned | 4383 ms (partial resync) and 304 ms (partial resync) | 347 ms (partial resync) and 948 ms (partial resync) |
 | t05 | The same with a 1mb backlog and 3 MB written during the cut | full resync, 6718 ms | full resync, 729 ms |
