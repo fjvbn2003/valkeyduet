@@ -91,6 +91,10 @@ measured for this project: no Sentinel and no cluster was set up or tested.
 valkeyduet takes what is left: plain replication, and a person who decides.
 The price is the box above.
 
+[What happens if one of two Sentinels stops?](test/results/acknowledgements.md#can-one-sentinel-authorize-a-failover)
+We kept A and B running and checked `SENTINEL CKQUORUM`. With one
+monitor left, even quorum 1 could not authorize an election.
+
 [Four manual commands on a healthy pair](test/results/acknowledgements.md#who-can-write-after-a-manual-command)
 show when the native `FAILOVER` is enough and why detaching a live
 replica can leave two writable servers. Run `make compare` on a test host.

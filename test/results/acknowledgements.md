@@ -28,7 +28,7 @@ writes**. Each row describes three separate fault injections.
 Run `test/scenarios.sh t03` in a disposable environment. These trials
 measure different [client acknowledgement](https://valkey.io/commands/wait/)
 and [server policies](https://valkey.io/topics/replication/) using Valkey
-itself. We did not run Sentinel. No sample guarantees zero loss, disk
+itself. Sentinel was absent from the write-loss tests. No sample guarantees zero loss, disk
 persistence or future availability. valkeyduet keeps promotion manual.
 Keep clients isolated until the old writer is fenced and the loss
 decision has been approved.
@@ -70,7 +70,7 @@ B에 남은 키와 클라이언트 기록을 비교했습니다. 표의 분수�
 `--require-replica`는 지연이 제한을 넘으면 서버가 쓰기를 거절하는 기능입니다.
 10초 제한이 적용될 때까지 관찰하려고 단절 시간을 15초로 늘렸습니다.
 앞의 두 수치와 총량을 직접 비교할 수 없습니다. 이 시험에서도 제한이 걸리기
-전에 성공한 쓰기가 유실됐습니다. Sentinel은 실행하지 않았습니다.
+전에 성공한 쓰기가 유실됐습니다. 쓰기 유실 시험 중에는 Sentinel을 사용하지 않았습니다.
 수동 승격과 복제본 응답 확인을 함께 사용해도 무손실이 보장되지는 않습니다.
 
 망을 끊지 않고 100,000바이트 값을 50개씩 보낸 뒤 주 서버만 강제 종료한
@@ -82,7 +82,7 @@ B에 남은 키와 클라이언트 기록을 비교했습니다. 표의 분수�
 
 ## Who can write after a manual command?
 
-[Four runs per environment](roles.json) · [Disposable fixture](../compare-roles.sh) · [한국어](#수동-명령-후-어느-쪽에서-쓸-수-있을까요)
+[Four role tests and one Sentinel check per run](roles.json) · [Disposable fixture](../compare-roles.sh) · [한국어](#수동-명령-후-어느-쪽에서-쓸-수-있을까요)
 
 We started **four fresh pairs in sequence**. Each time A was primary,
 B followed A, and the same base value was present on both. We checked
@@ -142,6 +142,65 @@ the detach on live servers.
 B를 직접 분리하면 A는 쓰기를 계속 받습니다. 이 시험에서는 두 서버의 값이
 갈렸고 상태 검사가 이를 감지했습니다. `promote --plan`은 살아 있는 복제
 연결을 보고 중단했지만 이 검사가 이전 서버를 실제로 격리해 주지는 않습니다.
-Sentinel이나 클라이언트 전환은 시험하지 않았습니다. 위의 쓰기 유실 실험과
+이 네 가지 명령 시험에서는 Sentinel과 클라이언트 전환을 제외했습니다. 위의 쓰기 유실 실험과
 별개입니다. 폐기 가능한 환경에서만 `VALKEYDUET_RUNTIME=docker make compare`
 또는 `VALKEYDUET_RUNTIME=podman make compare`로 재현하세요.
+
+## Can one Sentinel authorize a failover?
+
+[Measurements and source hashes](roles.json) · [Run the fifth trial](../compare-sentinel.sh) · [한국어](#sentinel-하나만으로-승인할-수-있나요)
+
+We started one [Valkey Sentinel](https://valkey.io/topics/sentinel/) in
+each disposable Valkey 9.2.2 container. The primary stayed on A. The
+replica stayed connected on B. Both Sentinels had discovered each other
+and monitored A with quorum **1**. We stopped only the Sentinel on B,
+then brought that process back on the same configuration.
+
+| Sentinel processes | `SENTINEL CKQUORUM demo` on A | SET on A / B | B read A's new value |
+| --- | --- | --- | --- |
+| Both running | OK, 2 usable | OK / READONLY | Yes |
+| B stopped | NOQUORUM, 1 usable, insufficient majority | OK / READONLY | Yes |
+| Both running again | OK, 2 usable | OK / READONLY | Yes |
+
+Each phase used a new key. The test checked A's address, one known
+replica, one other known Sentinel, quorum 1 and a healthy primary before
+accepting the response. Both monitors returned OK at the start and end.
+Docker on macOS arm64 and Ubuntu amd64 and rootless Podman on two Rocky
+Linux amd64 machines all gave the same outcome. Each trial used a fresh
+pair on one host.
+
+Quorum 1 permits one report to establish failure. Election authorization
+still requires a majority of the two known Sentinels. Reducing the
+detection threshold cannot change that requirement. A healthy data pair
+can therefore keep working while the monitors lack the votes for an
+election.
+
+We tested membership and voting readiness only. The temporary observer
+accounts could discover peers but had no authority to change replication.
+We verified this on both data servers with `ACL DRYRUN`. A successful
+`CKQUORUM` does not prove permission to perform a role change or the
+safety of a failover. We never requested an election. valkeyduet itself
+does not install Sentinel.
+
+Run `VALKEYDUET_RUNTIME=docker test/compare-sentinel.sh` on an isolated
+test machine. Set the runtime to `podman` for rootless Podman. `make compare` runs this after the four role tests.
+
+## Sentinel 하나만으로 승인할 수 있나요?
+
+두 서버에서 Sentinel을 각각 하나씩 실행해 서로를 발견할 때까지 기다렸습니다.
+장애 감지에 필요한 수는 1이었습니다. 두 데이터 서버를 살려 둔 채 B의
+Sentinel만 멈췄습니다. A에서 `SENTINEL CKQUORUM demo`를 실행하니
+사용 가능한 감시자가 2개일 때는 성공했고 1개만 남으면 과반을 충족하지
+못해 `NOQUORUM`이 나왔습니다. 같은 설정으로 B의 감시자를 다시 시작하자
+두 감시자 모두 성공했습니다.
+
+각 단계에서 서로 다른 키를 썼습니다. A에서 성공한 쓰기는 B에서 읽을 수
+있었고 B에 직접 쓰면 거부됐습니다. A가 계속 주 서버였으며 B는 연결된
+복제본이었습니다. 감시 프로세스의 선출 준비 상태와 실제 쓰기 가능 여부는
+따로 확인해야 합니다.
+
+이 실험에서는 감시자 계정에 복제 역할 변경 권한을 부여하지 않았으며
+양쪽에서 `ACL DRYRUN`으로 거부를 확인했습니다. 선출이나 자동 승격을
+실행하지 않았습니다. `CKQUORUM`은 필요한 표를 확보할 수 있는지 점검하며
+권한, 데이터 보존, 안전한 전환을 보장하지 않습니다. valkeyduet은
+Sentinel을 설치하지 않습니다.

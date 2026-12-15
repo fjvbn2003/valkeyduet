@@ -6,256 +6,521 @@
     "test/lib.sh": "875a9240bc8884b586b6c9161ab82a3890219e0d5c646282490a24a6148d22c9",
     "test/sandbox.py": "2401ad34c43a03d5c375724396bcec3acb2ba7441682c87c16dfe8ffd17fe191",
     "test/compare-roles.sh": "0d876e51353f3712a8fdbf6ae9f18b84b1ba6625ff6294126e6ed670be0a7170",
-    "test/probe.py": "ddbaf93c8a201446007dcb801351005853006e789623576d12b82dfe78971c38"
+    "test/probe.py": "ddbaf93c8a201446007dcb801351005853006e789623576d12b82dfe78971c38",
+    "test/compare-sentinel.sh": "6f3b89e5cee2c0393a4c38a84053bb436c519b48add7ed2ffe09042e740bb92b"
   },
   "nodes_per_trial": 2,
   "automatic_promotion": false,
   "observations": [
     {
-      "completed_utc": "2026-12-15T05:03:34Z",
-      "runtime": "podman version 5.8.2, rootless true, crun, network netavark, storage overlay",
-      "host": "Linux 5.14.0-687.10.1.el9_8.0.1.x86_64 x86_64, Rocky Linux 9.8 (Blue Onyx), 4 CPUs, 4883202048 B memory",
-      "version": "9.2.2",
-      "trials": [
-        {
-          "action": "failover",
-          "response": "OK",
-          "roles": [
-            "slave",
-            "master"
-          ],
-          "link": "up",
-          "write_replies": [
-            "READONLY",
-            "OK"
-          ],
-          "reads": [
-            "B",
-            "B"
-          ],
-          "probe": "healthy"
-        },
-        {
-          "action": "switch",
-          "response": "OK",
-          "roles": [
-            "slave",
-            "master"
-          ],
-          "link": "up",
-          "write_replies": [
-            "READONLY",
-            "OK"
-          ],
-          "reads": [
-            "B",
-            "B"
-          ],
-          "probe": "healthy"
-        },
-        {
-          "action": "plan",
-          "response": "live_link",
-          "roles": [
-            "master",
-            "slave"
-          ],
-          "link": "up",
-          "write_replies": [
-            "OK",
-            "READONLY"
-          ],
-          "reads": [
-            "A",
-            "A"
-          ],
-          "probe": "healthy"
-        },
-        {
-          "action": "detach",
-          "response": "OK",
-          "roles": [
-            "master",
-            "master"
-          ],
-          "link": "none",
-          "write_replies": [
-            "OK",
-            "OK"
-          ],
-          "reads": [
-            "A",
-            "B"
-          ],
-          "probe": "split_brain"
-        }
-      ]
-    },
-    {
-      "completed_utc": "2026-12-15T05:10:04Z",
-      "runtime": "docker client 29.1.3, engine 29.1.3 linux/amd64, Ubuntu 24.04.5 LTS, kernel 6.8.0-155-generic, 3 CPUs, 4105723904 B memory",
-      "host": "Linux 6.8.0-155-generic x86_64, Ubuntu 24.04.5 LTS, 3 CPUs, 4105723904 B memory",
-      "version": "9.2.2",
-      "trials": [
-        {
-          "action": "failover",
-          "response": "OK",
-          "roles": [
-            "slave",
-            "master"
-          ],
-          "link": "up",
-          "write_replies": [
-            "READONLY",
-            "OK"
-          ],
-          "reads": [
-            "B",
-            "B"
-          ],
-          "probe": "healthy"
-        },
-        {
-          "action": "switch",
-          "response": "OK",
-          "roles": [
-            "slave",
-            "master"
-          ],
-          "link": "up",
-          "write_replies": [
-            "READONLY",
-            "OK"
-          ],
-          "reads": [
-            "B",
-            "B"
-          ],
-          "probe": "healthy"
-        },
-        {
-          "action": "plan",
-          "response": "live_link",
-          "roles": [
-            "master",
-            "slave"
-          ],
-          "link": "up",
-          "write_replies": [
-            "OK",
-            "READONLY"
-          ],
-          "reads": [
-            "A",
-            "A"
-          ],
-          "probe": "healthy"
-        },
-        {
-          "action": "detach",
-          "response": "OK",
-          "roles": [
-            "master",
-            "master"
-          ],
-          "link": "none",
-          "write_replies": [
-            "OK",
-            "OK"
-          ],
-          "reads": [
-            "A",
-            "B"
-          ],
-          "probe": "split_brain"
-        }
-      ]
-    },
-    {
-      "completed_utc": "2026-12-15T05:11:05Z",
-      "runtime": "podman version 4.9.3, rootless true, runc, network netavark, storage overlay",
-      "host": "Linux 6.8.0-155-generic x86_64, Ubuntu 24.04.5 LTS, 3 CPUs, 4105723904 B memory",
-      "version": "9.2.2",
-      "trials": [
-        {
-          "action": "failover",
-          "response": "OK",
-          "roles": [
-            "slave",
-            "master"
-          ],
-          "link": "up",
-          "write_replies": [
-            "READONLY",
-            "OK"
-          ],
-          "reads": [
-            "B",
-            "B"
-          ],
-          "probe": "healthy"
-        },
-        {
-          "action": "switch",
-          "response": "OK",
-          "roles": [
-            "slave",
-            "master"
-          ],
-          "link": "up",
-          "write_replies": [
-            "READONLY",
-            "OK"
-          ],
-          "reads": [
-            "B",
-            "B"
-          ],
-          "probe": "healthy"
-        },
-        {
-          "action": "plan",
-          "response": "live_link",
-          "roles": [
-            "master",
-            "slave"
-          ],
-          "link": "up",
-          "write_replies": [
-            "OK",
-            "READONLY"
-          ],
-          "reads": [
-            "A",
-            "A"
-          ],
-          "probe": "healthy"
-        },
-        {
-          "action": "detach",
-          "response": "OK",
-          "roles": [
-            "master",
-            "master"
-          ],
-          "link": "none",
-          "write_replies": [
-            "OK",
-            "OK"
-          ],
-          "reads": [
-            "A",
-            "B"
-          ],
-          "probe": "split_brain"
-        }
-      ]
-    },
-    {
-      "completed_utc": "2026-12-15T05:29:57Z",
+      "completed_utc": "2026-12-15T06:12:47Z",
       "runtime": "docker client 29.7.2, engine 29.7.2 linux/arm64, Docker Desktop, kernel 7.0.12-linuxkit, 10 CPUs, 8319504384 B memory",
       "host": "Darwin 25.5.0 arm64, macOS 26.5.2, 10 CPUs, 68719476736 B memory",
       "version": "9.2.2",
+      "sentinel": {
+        "quorum": 1,
+        "known_sentinels": 2,
+        "stopped": "monitor on B",
+        "observers_can_promote": false,
+        "ckquorum": [
+          {
+            "node": "A",
+            "reply": "OK 2 usable Sentinels. Quorum and failover authorization can be reached"
+          },
+          {
+            "node": "B",
+            "reply": "OK 2 usable Sentinels. Quorum and failover authorization can be reached"
+          },
+          {
+            "node": "A",
+            "reply": "NOQUORUM 1 usable Sentinels. Not enough available Sentinels to reach the majority and authorize a failover"
+          },
+          {
+            "node": "A",
+            "reply": "OK 2 usable Sentinels. Quorum and failover authorization can be reached"
+          },
+          {
+            "node": "B",
+            "reply": "OK 2 usable Sentinels. Quorum and failover authorization can be reached"
+          }
+        ],
+        "checks": [
+          {
+            "phase": "before",
+            "roles": [
+              "master",
+              "slave"
+            ],
+            "write_replies": [
+              "OK",
+              "READONLY"
+            ],
+            "replicated": true
+          },
+          {
+            "phase": "during",
+            "roles": [
+              "master",
+              "slave"
+            ],
+            "write_replies": [
+              "OK",
+              "READONLY"
+            ],
+            "replicated": true
+          },
+          {
+            "phase": "after",
+            "roles": [
+              "master",
+              "slave"
+            ],
+            "write_replies": [
+              "OK",
+              "READONLY"
+            ],
+            "replicated": true
+          }
+        ]
+      },
+      "trials": [
+        {
+          "action": "failover",
+          "response": "OK",
+          "roles": [
+            "slave",
+            "master"
+          ],
+          "link": "up",
+          "write_replies": [
+            "READONLY",
+            "OK"
+          ],
+          "reads": [
+            "B",
+            "B"
+          ],
+          "probe": "healthy"
+        },
+        {
+          "action": "switch",
+          "response": "OK",
+          "roles": [
+            "slave",
+            "master"
+          ],
+          "link": "up",
+          "write_replies": [
+            "READONLY",
+            "OK"
+          ],
+          "reads": [
+            "B",
+            "B"
+          ],
+          "probe": "healthy"
+        },
+        {
+          "action": "plan",
+          "response": "live_link",
+          "roles": [
+            "master",
+            "slave"
+          ],
+          "link": "up",
+          "write_replies": [
+            "OK",
+            "READONLY"
+          ],
+          "reads": [
+            "A",
+            "A"
+          ],
+          "probe": "healthy"
+        },
+        {
+          "action": "detach",
+          "response": "OK",
+          "roles": [
+            "master",
+            "master"
+          ],
+          "link": "none",
+          "write_replies": [
+            "OK",
+            "OK"
+          ],
+          "reads": [
+            "A",
+            "B"
+          ],
+          "probe": "split_brain"
+        }
+      ]
+    },
+    {
+      "completed_utc": "2026-12-15T06:12:39Z",
+      "runtime": "docker client 29.1.3, engine 29.1.3 linux/amd64, Ubuntu 24.04.5 LTS, kernel 6.8.0-155-generic, 3 CPUs, 4105723904 B memory",
+      "host": "Linux 6.8.0-155-generic x86_64, Ubuntu 24.04.5 LTS, 3 CPUs, 4105723904 B memory",
+      "version": "9.2.2",
+      "sentinel": {
+        "quorum": 1,
+        "known_sentinels": 2,
+        "stopped": "monitor on B",
+        "observers_can_promote": false,
+        "ckquorum": [
+          {
+            "node": "A",
+            "reply": "OK 2 usable Sentinels. Quorum and failover authorization can be reached"
+          },
+          {
+            "node": "B",
+            "reply": "OK 2 usable Sentinels. Quorum and failover authorization can be reached"
+          },
+          {
+            "node": "A",
+            "reply": "NOQUORUM 1 usable Sentinels. Not enough available Sentinels to reach the majority and authorize a failover"
+          },
+          {
+            "node": "A",
+            "reply": "OK 2 usable Sentinels. Quorum and failover authorization can be reached"
+          },
+          {
+            "node": "B",
+            "reply": "OK 2 usable Sentinels. Quorum and failover authorization can be reached"
+          }
+        ],
+        "checks": [
+          {
+            "phase": "before",
+            "roles": [
+              "master",
+              "slave"
+            ],
+            "write_replies": [
+              "OK",
+              "READONLY"
+            ],
+            "replicated": true
+          },
+          {
+            "phase": "during",
+            "roles": [
+              "master",
+              "slave"
+            ],
+            "write_replies": [
+              "OK",
+              "READONLY"
+            ],
+            "replicated": true
+          },
+          {
+            "phase": "after",
+            "roles": [
+              "master",
+              "slave"
+            ],
+            "write_replies": [
+              "OK",
+              "READONLY"
+            ],
+            "replicated": true
+          }
+        ]
+      },
+      "trials": [
+        {
+          "action": "failover",
+          "response": "OK",
+          "roles": [
+            "slave",
+            "master"
+          ],
+          "link": "up",
+          "write_replies": [
+            "READONLY",
+            "OK"
+          ],
+          "reads": [
+            "B",
+            "B"
+          ],
+          "probe": "healthy"
+        },
+        {
+          "action": "switch",
+          "response": "OK",
+          "roles": [
+            "slave",
+            "master"
+          ],
+          "link": "up",
+          "write_replies": [
+            "READONLY",
+            "OK"
+          ],
+          "reads": [
+            "B",
+            "B"
+          ],
+          "probe": "healthy"
+        },
+        {
+          "action": "plan",
+          "response": "live_link",
+          "roles": [
+            "master",
+            "slave"
+          ],
+          "link": "up",
+          "write_replies": [
+            "OK",
+            "READONLY"
+          ],
+          "reads": [
+            "A",
+            "A"
+          ],
+          "probe": "healthy"
+        },
+        {
+          "action": "detach",
+          "response": "OK",
+          "roles": [
+            "master",
+            "master"
+          ],
+          "link": "none",
+          "write_replies": [
+            "OK",
+            "OK"
+          ],
+          "reads": [
+            "A",
+            "B"
+          ],
+          "probe": "split_brain"
+        }
+      ]
+    },
+    {
+      "completed_utc": "2026-12-15T06:12:49Z",
+      "runtime": "podman version 5.8.2, rootless true, crun, network netavark, storage overlay",
+      "host": "Linux 5.14.0-687.10.1.el9_8.0.1.x86_64 x86_64, Rocky Linux 9.8 (Blue Onyx), 4 CPUs, 4883189760 B memory",
+      "version": "9.2.2",
+      "sentinel": {
+        "quorum": 1,
+        "known_sentinels": 2,
+        "stopped": "monitor on B",
+        "observers_can_promote": false,
+        "ckquorum": [
+          {
+            "node": "A",
+            "reply": "OK 2 usable Sentinels. Quorum and failover authorization can be reached"
+          },
+          {
+            "node": "B",
+            "reply": "OK 2 usable Sentinels. Quorum and failover authorization can be reached"
+          },
+          {
+            "node": "A",
+            "reply": "NOQUORUM 1 usable Sentinels. Not enough available Sentinels to reach the majority and authorize a failover"
+          },
+          {
+            "node": "A",
+            "reply": "OK 2 usable Sentinels. Quorum and failover authorization can be reached"
+          },
+          {
+            "node": "B",
+            "reply": "OK 2 usable Sentinels. Quorum and failover authorization can be reached"
+          }
+        ],
+        "checks": [
+          {
+            "phase": "before",
+            "roles": [
+              "master",
+              "slave"
+            ],
+            "write_replies": [
+              "OK",
+              "READONLY"
+            ],
+            "replicated": true
+          },
+          {
+            "phase": "during",
+            "roles": [
+              "master",
+              "slave"
+            ],
+            "write_replies": [
+              "OK",
+              "READONLY"
+            ],
+            "replicated": true
+          },
+          {
+            "phase": "after",
+            "roles": [
+              "master",
+              "slave"
+            ],
+            "write_replies": [
+              "OK",
+              "READONLY"
+            ],
+            "replicated": true
+          }
+        ]
+      },
+      "trials": [
+        {
+          "action": "failover",
+          "response": "OK",
+          "roles": [
+            "slave",
+            "master"
+          ],
+          "link": "up",
+          "write_replies": [
+            "READONLY",
+            "OK"
+          ],
+          "reads": [
+            "B",
+            "B"
+          ],
+          "probe": "healthy"
+        },
+        {
+          "action": "switch",
+          "response": "OK",
+          "roles": [
+            "slave",
+            "master"
+          ],
+          "link": "up",
+          "write_replies": [
+            "READONLY",
+            "OK"
+          ],
+          "reads": [
+            "B",
+            "B"
+          ],
+          "probe": "healthy"
+        },
+        {
+          "action": "plan",
+          "response": "live_link",
+          "roles": [
+            "master",
+            "slave"
+          ],
+          "link": "up",
+          "write_replies": [
+            "OK",
+            "READONLY"
+          ],
+          "reads": [
+            "A",
+            "A"
+          ],
+          "probe": "healthy"
+        },
+        {
+          "action": "detach",
+          "response": "OK",
+          "roles": [
+            "master",
+            "master"
+          ],
+          "link": "none",
+          "write_replies": [
+            "OK",
+            "OK"
+          ],
+          "reads": [
+            "A",
+            "B"
+          ],
+          "probe": "split_brain"
+        }
+      ]
+    },
+    {
+      "completed_utc": "2026-12-15T06:14:02Z",
+      "runtime": "podman version 5.8.2, rootless true, crun, network netavark, storage overlay",
+      "host": "Linux 5.14.0-687.10.1.el9_8.0.1.x86_64 x86_64, Rocky Linux 9.8 (Blue Onyx), 4 CPUs, 4883202048 B memory",
+      "version": "9.2.2",
+      "sentinel": {
+        "quorum": 1,
+        "known_sentinels": 2,
+        "stopped": "monitor on B",
+        "observers_can_promote": false,
+        "ckquorum": [
+          {
+            "node": "A",
+            "reply": "OK 2 usable Sentinels. Quorum and failover authorization can be reached"
+          },
+          {
+            "node": "B",
+            "reply": "OK 2 usable Sentinels. Quorum and failover authorization can be reached"
+          },
+          {
+            "node": "A",
+            "reply": "NOQUORUM 1 usable Sentinels. Not enough available Sentinels to reach the majority and authorize a failover"
+          },
+          {
+            "node": "A",
+            "reply": "OK 2 usable Sentinels. Quorum and failover authorization can be reached"
+          },
+          {
+            "node": "B",
+            "reply": "OK 2 usable Sentinels. Quorum and failover authorization can be reached"
+          }
+        ],
+        "checks": [
+          {
+            "phase": "before",
+            "roles": [
+              "master",
+              "slave"
+            ],
+            "write_replies": [
+              "OK",
+              "READONLY"
+            ],
+            "replicated": true
+          },
+          {
+            "phase": "during",
+            "roles": [
+              "master",
+              "slave"
+            ],
+            "write_replies": [
+              "OK",
+              "READONLY"
+            ],
+            "replicated": true
+          },
+          {
+            "phase": "after",
+            "roles": [
+              "master",
+              "slave"
+            ],
+            "write_replies": [
+              "OK",
+              "READONLY"
+            ],
+            "replicated": true
+          }
+        ]
+      },
       "trials": [
         {
           "action": "failover",

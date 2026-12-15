@@ -7,6 +7,9 @@ While the version is 0.x, any release may change commands, options or output.
 
 ## [Unreleased]
 
+- Check `SENTINEL CKQUORUM` before, during and after a monitor outage
+  without granting the observers authority to promote a replica.
+
 - Contrast the native planned handoff, `switch`, emergency plan refusal
   and the two-writer risk of a direct detach in `make compare`. Correct
   the distinction between Sentinel detection quorum and authorization.

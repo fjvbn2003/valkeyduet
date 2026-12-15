@@ -65,5 +65,5 @@ jobs:
         run: test/scenarios.sh
       - name: Data in a host directory
         run: test/hostdir.sh
-      - name: Compare manual role changes on disposable pairs
+      - name: Compare manual role changes and a two-Sentinel majority
         run: make compare
