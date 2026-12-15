@@ -3,6 +3,7 @@
 #   make lint               syntax of the tool and the scripts; shellcheck if it is installed
 #   make test               all failure scenarios (two Valkey containers on this machine)
 #   make test T="t01 t02"   only these scenarios
+#   make compare            see which nodes accept writes after four manual commands
 #   make clean              list retained runs, then use make clean RUN=<run-id>
 #
 # The runtime is Podman, or Docker where there is no Podman; VALKEYDUET_RUNTIME=docker forces Docker.
@@ -10,7 +11,7 @@
 SHELL := /bin/bash
 SCRIPTS := $(wildcard test/*.sh)
 
-.PHONY: lint unit test clean
+.PHONY: lint unit test clean compare
 
 lint:
 	python3 -m py_compile bin/valkeyduet test/probe.py
@@ -30,6 +31,10 @@ unit:
 	python3 test/test_session.py
 	python3 test/test_start.py
 	python3 test/test_sandbox.py
+	python3 test/test_compare_roles.py
+
+compare:
+	test/compare-roles.sh
 
 test: unit
 	test/scenarios.sh $(T)

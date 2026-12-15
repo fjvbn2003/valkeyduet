@@ -79,3 +79,69 @@ B에 남은 키와 클라이언트 기록을 비교했습니다. 표의 분수�
 여섯 번의 계획 전환을 한 경우에는 승인된 키가 모두 남았지만 일부 요청은
 오류를 받았습니다. 이 실험에서는 키의 존재만 확인했습니다. 복구할 때는
 양쪽 원본을 보존해 본문과 클라이언트의 성공 응답 기록도 대조하세요.
+
+## Who can write after a manual command?
+
+[Four runs per environment](roles.json) · [Disposable fixture](../compare-roles.sh) · [한국어](#수동-명령-후-어느-쪽에서-쓸-수-있을까요)
+
+We started **four fresh pairs in sequence**. Each time A was primary,
+B followed A, and the same base value was present on both. We checked
+both roles and the replication link, issued one manual command, waited
+for the final roles and wrote `A` on A followed by `B` on B to the same
+key. We waited for replication where applicable and read both servers.
+
+| Action on a healthy pair | Write on A | Write on B | Values read A / B | Health probe |
+| --- | --- | --- | --- | --- |
+| Native `FAILOVER TO` B on A | READONLY | OK | B / B | Healthy |
+| `valkeyduet switch` on A | READONLY | OK | B / B | Healthy |
+| `valkeyduet promote --plan` on B, refused | OK | READONLY | A / A | Healthy |
+| Native `REPLICAOF NO ONE` on B, intentional misuse | OK | OK | A / B | Two primaries |
+
+The [native handoff](https://valkey.io/commands/failover/) already
+coordinates the two roles. It runs asynchronously. Verify completion
+before moving clients. `switch` uses that command and also checks the
+target, saves both roles, waits for reconnection and checks the identity
+of the new primary. If you already manage these steps, the native
+procedure can be enough.
+
+[Detaching B](https://valkey.io/commands/replicaof/) is a different
+operation. It leaves A writable. In this fixture A was still serving
+and the plan step correctly refused to begin emergency recovery. Neither
+a CLI nor a timeout can establish a physical fence. Limit administrative
+access, stop old writers independently and follow the
+[recovery procedure](../../docs/recovery.md). We did not run Sentinel or
+measure client rerouting, restart durability or data loss in these four
+trials. The interrupted write tests above are separate.
+
+Run `VALKEYDUET_RUNTIME=docker make compare` or
+`VALKEYDUET_RUNTIME=podman make compare` on a disposable host with
+Python 3.9 or newer. The fixture pulls a pinned Valkey 9.2.2 image if
+necessary, allocates a fresh network and volumes per trial, and exercises
+the actual admin commands. Keep this separate from the scenario suite
+because the network range and loopback ports overlap. Do not reproduce
+the detach on live servers.
+
+## 수동 명령 후 어느 쪽에서 쓸 수 있을까요?
+
+처음에는 A가 쓰기 서버이고 B가 복제본인 정상 상태였습니다. 매번 새로
+구성한 두 대에서 수동 명령을 하나만 실행하고 역할을 확인했습니다.
+같은 키에 A에서 `A`를, B에서 `B`를 차례로 쓴 뒤 양쪽 값을 읽었습니다.
+
+| 정상 상태에서 실행한 명령 | A 쓰기 | B 쓰기 | 최종 값 A / B |
+| --- | --- | --- | --- |
+| A에서 기본 `FAILOVER TO` B | 거부 | 성공 | B / B |
+| A에서 `valkeyduet switch` | 거부 | 성공 | B / B |
+| B에서 `valkeyduet promote --plan` 실행 거부 | 성공 | 거부 | A / A |
+| A를 격리하지 않고 B에서 `REPLICAOF NO ONE` 실행 | 성공 | 성공 | A / B |
+
+기본 `FAILOVER`로도 계획된 전환을 할 수 있습니다. 응답이 돌아온 뒤에
+실제 전환을 확인하세요. `switch`도 이 명령을 사용합니다. 대상 확인, 역할
+저장, 복제 연결과 새 주 서버 확인까지 포함합니다. 운영 절차에서 이미
+처리하고 있다면 기본 기능으로 충분할 수 있습니다.
+
+B를 직접 분리하면 A는 쓰기를 계속 받습니다. 이 시험에서는 두 서버의 값이
+갈렸고 상태 검사가 이를 감지했습니다. `promote --plan`은 살아 있는 복제
+연결을 보고 중단했지만 이 검사가 이전 서버를 실제로 격리해 주지는 않습니다.
+Sentinel이나 클라이언트 전환은 시험하지 않았습니다. 위의 쓰기 유실 실험과
+별개입니다. 폐기 가능한 환경에서만 `VALKEYDUET_RUNTIME=docker make compare`
+또는 `VALKEYDUET_RUNTIME=podman make compare`로 재현하세요.

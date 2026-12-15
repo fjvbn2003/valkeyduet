@@ -77,11 +77,12 @@ detection and rejoining with a checked snapshot. Released under the
 This section is general knowledge about those designs. Nothing in it was
 measured for this project: no Sentinel and no cluster was set up or tested.
 
-- **Sentinel** promotes a replica when a majority of Sentinel processes
-  agrees that the primary is down. Its documentation asks for at least three
-  Sentinels on machines that fail independently. With two servers you can run
-  two Sentinels: then either one server's death leaves no majority and nothing
-  is promoted, or you lower the bar and a cut link can produce two primaries.
+- **Sentinel** separates detection from authorization. The
+  [configured quorum](https://valkey.io/topics/sentinel/) sets how many
+  Sentinels must report a primary down. A failover still needs at least
+  a majority. With two Sentinels and one unavailable, the survivor cannot
+  authorize a failover even with quorum set to one. The documentation
+  recommends at least three independently placed Sentinels.
 - **Valkey Cluster** needs a majority of its primaries to agree on a failover,
   so it starts at three primaries.
 - **Two primaries that replicate to each other** do not exist in open-source
@@ -89,6 +90,10 @@ measured for this project: no Sentinel and no cluster was set up or tested.
 
 valkeyduet takes what is left: plain replication, and a person who decides.
 The price is the box above.
+
+[Four manual commands on a healthy pair](test/results/acknowledgements.md#who-can-write-after-a-manual-command)
+show when the native `FAILOVER` is enough and why detaching a live
+replica can leave two writable servers. Run `make compare` on a test host.
 
 [An interrupted write test](test/results/acknowledgements.md) compares
 ordinary SET replies, `WAIT 1 100` and the server lag limit. At recovery

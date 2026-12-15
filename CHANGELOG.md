@@ -7,6 +7,10 @@ While the version is 0.x, any release may change commands, options or output.
 
 ## [Unreleased]
 
+- Contrast the native planned handoff, `switch`, emergency plan refusal
+  and the two-writer risk of a direct detach in `make compare`. Correct
+  the distinction between Sentinel detection quorum and authorization.
+
 - Reject an unknown scenario before starting any containers. Count an
   incomplete run or an empty scenario as a test failure. Return 77 when
   all requested scenarios are explicitly skipped.

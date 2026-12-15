@@ -39,16 +39,17 @@ second case gives two primaries that both accept writes, and one side's writes
 are thrown away later. Majority voting solves this, and a majority of two is
 two.
 
-- Sentinel (general knowledge, not measured here) promotes a replica when a
-  majority of Sentinel processes agrees that the primary is down. Its
-  documentation asks for at least three Sentinels on independent machines.
-  Two Sentinels on two servers either cannot fail over when one server dies
-  (quorum 2) or can split (quorum 1).
+- [Sentinel](https://valkey.io/topics/sentinel/) (outside these tests)
+  requires a configured quorum to declare the primary down. Failover
+  authorization also requires at least a majority of all Sentinels.
+  Setting quorum to one cannot let a single survivor of a pair authorize
+  a failover. The documentation recommends three or more independent
+  Sentinel processes.
 - Valkey Cluster (general knowledge, not measured here) needs a majority of
   primaries to authorise a failover, which means at least three primaries.
 
-valkeyduet therefore does not automate the decision. It makes the three manual
-moves safe and short:
+valkeyduet therefore does not automate the decision. The operator chooses an
+action based on the state of the pair.
 
 | Situation | Command | Loses writes? |
 |---|---|---|
