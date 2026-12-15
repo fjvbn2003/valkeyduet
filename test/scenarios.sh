@@ -4,6 +4,16 @@
 # Every scenario builds its own pair, so any of them can be run alone and in any order.
 set -u
 cd "$(dirname "$0")/.." || exit 2
+# Check the whole selection before creating a sandbox or contacting the runtime.
+scenarios=(t01 t02 t03 t04 t05 t06 t07 t08 t09 t10 t11 t12 t13 t14)
+[ "$#" -gt 0 ] || set -- "${scenarios[@]}"
+for requested in "$@"; do
+  found=0
+  for available in "${scenarios[@]}"; do
+    if [ "$requested" = "$available" ]; then found=1; break; fi
+  done
+  [ "$found" = 1 ] || { echo "unknown scenario: $requested" >&2; exit 2; }
+done
 . test/lib.sh
 
 # fresh [options for `valkeyduet up`]: a new pair, A primary and B replica
@@ -492,7 +502,7 @@ t11() { echo "== t11 Quadlet unit"
   echo "$out" | grep -q "^Exec=sh /etc/valkeyduet/start.sh" && echo "$out" | grep -q "^Restart=no" && ! echo "$out" | grep -q "^WantedBy=" && echo "$out" | grep -q "^Volume=${RIG}-b-data:/data" \
     && ok "quadlet --dry-run prints a unit with the same command and volumes as \`up\`" || bad "quadlet --dry-run"
   if [ "$CT" != podman ] || ! systemctl --user show-environment >/dev/null 2>&1; then
-    echo "  skipped: running the unit needs Podman and a systemd user session (this host: $CT, $(uname -s))"; return 0
+    skip_scenario "running the unit needs Podman and a systemd user session (this host: $CT, $(uname -s))"; return 0
   fi
   $CT rm -f ${RIG}-b >/dev/null
   # the same list of options, split into words
@@ -536,6 +546,55 @@ open(sys.argv[2], "wb").write(d[:len(d) // 2])' "$f" "$f.cut"; sed 's/image.tar$
   rm -f "$f" "$f.sha256" "$f.cut"
 }
 
+t14() { echo "== t14 verify includes hash expiry and stream recovery state"
+  local out rc
+  rig_up || { bad "verification rig"; return; }
+  Va verify --summary --min-keys 1 >/dev/null 2>&1; rc=$?
+  [ "$rc" = 2 ] && ok "two empty copies cannot satisfy a minimum of one key" || bad "minimum keys rc=$rc"
+  q a eval "for i=1,260 do redis.call('hset',KEYS[1],tostring(i),'value') end return 1" 1 clients >/dev/null
+  q a eval "for i=1,24 do redis.call('xadd',KEYS[1],i..'-0','order',i) end return 1" 1 invoices >/dev/null
+  q a xgroup create invoices billed 0 >/dev/null
+  q a xreadgroup group billed report count 24 streams invoices '>' >/dev/null
+  same_offset 20 && [ "$(q b xpending invoices billed | sed -n '1p')" = 24 ] &&
+    [ "$(q b hlen clients)" = 260 ] || { bad "seed the pending list and hash"; return; }
+  check "matching streams, consumers, pending lists and 260 hash fields" Va verify --min-keys 2
+  # Deliberately diverge only this disposable replica. Never do this in service.
+  q b config set replica-read-only no >/dev/null
+  [ "$(q b hpexpire clients 1800000 fields 1 258)" = 1 ] || { bad "expire one field"; return; }
+  out=$(Va verify --json --summary); rc=$?
+  if [ "$rc" = 1 ] && echo "$out" | python3 -c '
+import json, sys
+s = sys.stdin.read()
+r = json.loads(s)
+sys.exit(not (r["identical"] is False and r["counts"]["differ"] == 1
+              and "clients" not in s and "invoices" not in s))'; then
+    ok "a single field expiry differs, summary contains counts without key names"
+  else bad "field expiry: $out rc=$rc"; fi
+  check "ignore-ttl explicitly excludes field expiry" Va verify --ignore-ttl
+  [ "$(q b hpersist clients fields 1 258)" = 1 ] || { bad "remove field expiry"; return; }
+  [ "$(q b xack invoices billed 24-0)" = 1 ] || { bad "acknowledge only the last entry"; return; }
+  out=$(Va verify --json --ignore-ttl); rc=$?
+  if [ "$rc" = 1 ] && echo "$out" | python3 -c '
+import json, sys
+sys.exit(json.load(sys.stdin)["differ"] != ["invoices"])'; then
+    ok "pending entry 24 is checked even with identical stream contents"
+  else bad "XACK: $out rc=$rc"; fi
+  q a xack invoices billed 24-0 >/dev/null
+  check "same acknowledgement on the primary restores equality" Va verify --wait 10
+  q b xgroup createconsumer invoices billed another >/dev/null
+  Va verify >/dev/null; rc=$?
+  [ "$rc" = 1 ] && ok "a consumer with no pending entries still matters" || bad "consumer rc=$rc"
+  q b xgroup delconsumer invoices billed another >/dev/null
+  q b xgroup create invoices another 0 >/dev/null
+  Va verify >/dev/null; rc=$?
+  [ "$rc" = 1 ] && ok "an additional consumer group differs" || bad "group rc=$rc"
+  q b xgroup destroy invoices another >/dev/null
+  check "clean group state" Va verify
+  q b xsetid invoices 25-0 >/dev/null
+  Va verify >/dev/null; rc=$?
+  [ "$rc" = 1 ] && ok "different stream cursors are detected" || bad "last ID rc=$rc"
+}
+
 t13() { echo "== t13 conflicting configuration and a damaged AOF tail"
   local rc before after
   fresh || return
@@ -569,8 +628,8 @@ T_RUN=$(ms)
 rig_up || { echo "rig failed"; exit 2; }
 echo "two nodes started in $(( $(ms) - T_RUN )) ms"
 image_header
-[ $# -gt 0 ] || set -- t01 t02 t03 t04 t05 t06 t07 t08 t09 t10 t11 t12 t13
-for t in "$@"; do "$t"; done
+for t in "$@"; do run_scenario "$t"; done
 echo "== result: $PASS ok, $FAIL failed ($(( ($(ms) - T_RUN) / 1000 )) s)"
 [ "${KEEP:-0}" = 1 ] || rig_clean
-[ $FAIL = 0 ]
+[ "$FAIL" = 0 ] || exit 1
+[ "$PASS" -gt 0 ] || { echo "no checks ran (all selected scenarios skipped)" >&2; exit 77; }

@@ -58,6 +58,29 @@ class SandboxTest(unittest.TestCase):
         self.assertEqual(directory.stat().st_mode & 0o777, 0o700)
         return directory
 
+    def test_scenario_selection_is_checked_before_allocating_a_sandbox(self):
+        lib = self.root / "test/lib.sh"
+        lib.write_text("exit 78\n")
+        for name in ("", "t99", "t01 t02", "*", "true", "node_up"):
+            result = self.call("bash", "test/scenarios.sh", "t01", name)
+            self.assertEqual(result.returncode, 2, (name, result.stderr))
+            self.assertIn("unknown scenario", result.stderr)
+        self.assertEqual(self.call("bash", "test/scenarios.sh", "t01").returncode, 78)
+        self.assertEqual(self.log.read_text(), "")
+
+    def test_incomplete_scenarios_are_counted_as_failures(self):
+        result = self.call("bash", "-uc", """
+. test/lib.sh
+no_checks() { return 0; }
+partial() { ok "one"; return 1; }
+failing() { bad "failure"; return 1; }
+run_scenario no_checks
+run_scenario partial
+run_scenario failing
+[ "$FAIL" = 3 ] && [ "$PASS" = 1 ]
+""")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_plain_make_clean_never_sweeps_the_checkout_or_host(self):
         result = self.call("make", "clean")
         self.assertEqual(result.returncode, 0, result.stderr)

@@ -90,7 +90,16 @@ measured for this project: no Sentinel and no cluster was set up or tested.
 valkeyduet takes what is left: plain replication, and a person who decides.
 The price is the box above.
 
+[An interrupted write test](test/results/acknowledgements.md) compares
+ordinary SET replies, `WAIT 1 100` and the server lag limit. At recovery
+also check [hash field expiration and stream state](test/results/verify-scope.md).
+Two matching values can expire at different times.
+
 ## Quick start
+
+Host ports default to `127.0.0.1`. To connect two hosts, replace the
+example addresses with the private link addresses of your servers.
+[Port settings and upgrades](docs/operations.md#port-settings)
 
 On both servers: Podman (measured with 5.8.2; Quadlet needs 4.4 or later
 according to the Podman documentation) or Docker (measured with 29.7.2),
@@ -114,9 +123,11 @@ Then:
 (umask 077; set -C; bin/valkeyduet secret > duet.secret)  # generate once and distribute privately to both hosts
 
 # on server 1
-bin/valkeyduet up --role primary --peer server-2 --announce server-1 --secret-file duet.secret --data /srv/valkeyduet
+bin/valkeyduet up --role primary --peer 192.0.2.12 --announce 192.0.2.11 \
+  --publish 192.0.2.11:6379:6379 --secret-file duet.secret --data /srv/valkeyduet
 # on server 2
-bin/valkeyduet up --role replica --peer server-1 --announce server-2 --secret-file duet.secret --data /srv/valkeyduet
+bin/valkeyduet up --role replica --peer 192.0.2.11 --announce 192.0.2.12 \
+  --publish 192.0.2.12:6379:6379 --secret-file duet.secret --data /srv/valkeyduet
 
 bin/valkeyduet status
 bin/valkeyduet verify
@@ -177,7 +188,8 @@ primary, is in [examples/README.md](examples/README.md).
 ### Started by systemd (rootless Podman)
 
 ```sh
-bin/valkeyduet quadlet --role replica --peer server-1 --announce server-2 --secret-file duet.secret --data /srv/valkeyduet
+bin/valkeyduet quadlet --role replica --peer 192.0.2.11 --announce 192.0.2.12 \
+  --publish 192.0.2.12:6379:6379 --secret-file duet.secret --data /srv/valkeyduet
 systemctl --user daemon-reload
 systemctl --user start valkeyduet
 loginctl enable-linger "$USER"     # without this the container stops when you log out
@@ -224,14 +236,14 @@ default `valkeyduet`). Only `switch` changes anything on the other node.
 | `switch` | Planned exchange of roles with Valkey's `FAILOVER`. Needs both nodes. Run it on either one. |
 | `promote --plan [--solo]` | Review the candidate and loss risk. Complete [operator confirmation](docs/recovery.md) to change the role. |
 | `rejoin [--yes]` | This node, a former primary, becomes a replica of the peer. Without `--yes` it only shows what this node has that the peer does not. With it, a snapshot is kept first. |
-| `verify [--wait N] [--ignore-ttl] [--json]` | Compares every key with the peer's: type, content, expiry. Exit 0 identical, 1 different. |
+| `verify [--wait N] [--min-keys N] [--summary] [--ignore-ttl] [--json]` | Compare keys, expiry and stream recovery state. Exit 0 for a match, 1 for differences, 2 if comparison is incomplete. [Scope and cost](docs/operations.md#compare-both-copies). |
 | `cli [ARGS]` | `valkey-cli` on this node as the local admin. |
 | `bundle [--out FILE]` | Saves the Valkey image to a tar file and writes `FILE.sha256` next to it. Does not pull: the image must be on the machine. |
 | `load FILE` | Checks FILE against `FILE.sha256` and refuses it if they differ. Then loads it, prints the image's id and platform, and warns if the image is for another processor type than this host's. |
 | `version` | The versions of valkeyduet, Python and the runtime; the image of this node's container with its id, platform and the digests the runtime lists for it; the Valkey server version. Without a container it describes the image `up` would use. |
 
 `up` and `quadlet` also take `--data` (named volume or host directory),
-`--publish` (default `6379:6379`), `--network`, `--image`, `--conf`,
+`--publish` (default `127.0.0.1:6379:6379`), `--network`, `--image`, `--conf`,
 `--announce`, `--require-replica`, `--max-lag`, `--persistence aof|rdb|none`,
 `--backlog-size`, `--repl-timeout`, `--extra-config` and `--replace-data`.
 Every command that touches a container takes `--runtime podman|docker`.
@@ -506,10 +518,11 @@ tests; compare image ids, not digests, between a pulled and a loaded image.)
   had taken no write while it was cut off.
 - **The link is not encrypted.** No TLS between the nodes; use a private link
   or a tunnel ([SECURITY.md](SECURITY.md)).
-- **`verify` walks every key** on both nodes with a script, 1000 keys per
-  step, and holds one digest per key in memory. Measured up to 200001 small
-  keys. Not compared: stream consumer groups, and expiry of single hash
-  fields.
+- **`verify` scans both nodes** and keeps a digest for each key in memory.
+  A large stream or hash can block normal requests. Pause writes and test
+  on a representative pair before scheduling. For example,
+  `bin/valkeyduet verify --min-keys 1 --summary --json` requires data
+  and omits key names. See [what the comparison catches](test/results/verify-scope.md).
 - **ACL users, and settings changed at run time with `CONFIG SET`, are not
   replicated** and not kept across a restart. Put them in a file for
   `--extra-config` on both nodes.

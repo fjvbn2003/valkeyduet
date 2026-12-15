@@ -2,15 +2,15 @@
 
 [Raw observations and full CLI SHA-256](manual-recovery.json) · [Recovery steps](../../docs/recovery.md) · [한국어 복구 절차](../../docs/recovery.ko.md)
 
-Two independent trials on 2026-12-14 UTC. Two Rocky Linux 9.8 guests
+Two independent trials on 2026-12-15 UTC. Two Rocky Linux 9.8 guests
 on different KubeVirt workers, SELinux enforcing, rootless Podman 5.8.2,
 WireGuard between the guests. Three isolated pairs shared those two
 hosts. No supervisor was configured to restart the containers.
 
 | Run | CLI SHA-256 prefix | Delay before first probe | Confirm to write | Rejoin | A values | B values |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| 1 | `051c1fc4aef3` | 189 s | 7.37 s | 9.78 s | 3 / 3 | 3 / 3 |
-| 2 | `051c1fc4aef3` | 71 s | 7.46 s | 10.48 s | 3 / 3 | 3 / 3 |
+| 1 | `0bdc5eb0fd86` | 66 s | 7.88 s | 10.12 s | 3 / 3 | 3 / 3 |
+| 2 | `0bdc5eb0fd86` | 64 s | 7.61 s | 10.03 s | 3 / 3 | 3 / 3 |
 
 1. Write `v1` to A. Confirm both copies are healthy and match. A plan
    on B must fail while A still answers.
@@ -39,9 +39,8 @@ See the [independent loss test](acknowledgements.md) for an example
 where a busy primary lost acknowledged writes.
 
 Rejoin timing starts after boot and private networking. It ends before
-the final two-sided health and data checks. The first trial required a
-second guest start to restore bridge connectivity. These are two samples
-with one already replicated write before failure and no in-flight
+the final two-sided health and data checks. These are two samples with
+one already replicated write before failure and no in-flight
 client traffic. They establish neither zero loss nor a recovery objective.
 
 ## 한국어

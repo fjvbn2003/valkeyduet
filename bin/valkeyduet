@@ -207,29 +207,77 @@ exec docker-entrypoint.sh valkey-server "$s" - < "$d/node.conf"
 
 # Read-only script: one SCAN step, and for every key a digest of its type, content and expiry.
 # Keys go back hex encoded so that any byte in a key name survives the trip.
+# Batch field expiry queries to keep unpack() bounded. Stream FULL COUNT 0
+# includes pending entries beyond the first ten. Compare IDs, owners and
+# delivery counts, leaving out volatile consumer clocks and estimated lag.
 DIGEST_LUA = " ".join("""
 local r = redis.call('SCAN', ARGV[1], 'COUNT', ARGV[2])
 local out = {r[1]}
 local function fold(t) local h = '' for i = 1, #t do h = redis.sha1hex(h .. #t[i] .. ':' .. t[i]) end return h end
+local function number(n)
+  assert(type(n) == 'number' and n >= -1 and n < 9007199254740992)
+  return string.format('%.0f', n)
+end
+local function fields(a)
+  local m = {}
+  for i = 1, #a, 2 do m[a[i]] = a[i+1] end
+  return m
+end
+local function hash_value(k)
+  local a = redis.call('HGETALL', k)
+  local p = {}
+  for i = 1, #a, 256 do
+    local names = {}
+    for j = i, math.min(i + 255, #a), 2 do names[#names + 1] = a[j] end
+    local times = nil
+    if ARGV[3] == '1' then
+      times = redis.call('HPEXPIRETIME', k, 'FIELDS', #names, unpack(names))
+      assert(#times == #names)
+    end
+    for j, name in ipairs(names) do
+      p[#p + 1] = fold({name, a[i + 2*j - 1], times and number(times[j]) or ''})
+    end
+  end
+  table.sort(p)
+  return fold(p)
+end
+local function stream_value(k)
+  local m = fields(redis.call('XINFO', 'STREAM', k, 'FULL', 'COUNT', '0'))
+  assert(#m.entries == m.length)
+  local entries = {}
+  for i, entry in ipairs(m.entries) do entries[i] = fold({entry[1], fold(entry[2])}) end
+  local groups = {}
+  for i, raw in ipairs(m.groups) do
+    local g = fields(raw)
+    local pending, consumers = {}, {}
+    assert(g['pel-count'] == #g.pending)
+    for j, item in ipairs(g.pending) do
+      pending[j] = fold({item[1], item[2], number(item[4])})
+    end
+    for j, consumer in ipairs(g.consumers) do
+      local c = fields(consumer)
+      consumers[j] = fold({c.name, number(c['pel-count'])})
+    end
+    table.sort(consumers)
+    groups[i] = fold({g.name, g['last-delivered-id'], fold(pending), fold(consumers)})
+  end
+  table.sort(groups)
+  return fold({m['last-generated-id'], m['max-deleted-entry-id'], number(m['entries-added']),
+               fold(entries), fold(groups)})
+end
 for _, k in ipairs(r[2]) do
   local t = redis.call('TYPE', k).ok
   local v = nil
   if t == 'string' then v = redis.sha1hex(redis.call('GET', k))
-  elseif t == 'hash' then
-    local a = redis.call('HGETALL', k) local p = {}
-    for i = 1, #a, 2 do p[#p + 1] = #a[i] .. ':' .. a[i] .. a[i + 1] end
-    table.sort(p) v = fold(p)
+  elseif t == 'hash' then v = hash_value(k)
   elseif t == 'set' then local a = redis.call('SMEMBERS', k) table.sort(a) v = fold(a)
   elseif t == 'zset' then v = fold(redis.call('ZRANGE', k, 0, -1, 'WITHSCORES'))
   elseif t == 'list' then v = fold(redis.call('LRANGE', k, 0, -1))
-  elseif t == 'stream' then
-    local a = redis.call('XRANGE', k, '-', '+') local p = {}
-    for i = 1, #a do p[#p + 1] = a[i][1] .. ' ' .. fold(a[i][2]) end
-    v = fold(p)
+  elseif t == 'stream' then v = stream_value(k)
   elseif t ~= 'none' then v = redis.sha1hex(redis.call('DUMP', k)) end
   if v then
     local e = ''
-    if ARGV[3] == '1' then e = tostring(redis.call('PEXPIRETIME', k)) end
+    if ARGV[3] == '1' then e = number(redis.call('PEXPIRETIME', k)) end
     local hex = string.gsub(k, '.', function(c) return string.format('%02x', string.byte(c)) end)
     out[#out + 1] = hex .. ' ' .. t .. ' ' .. redis.sha1hex(v .. '|' .. e)
   end
@@ -439,7 +487,31 @@ def facts(args, where, timeout=15):
 
 
 def parse_facts(where, text):
-    i = dict(ln.split(":", 1) for ln in text.splitlines() if ":" in ln and not ln.startswith("#"))
+    # An empty database has a Keyspace header and no db rows. A missing
+    # section (or a partially decoded INFO) is not evidence of zero keys.
+    i, counts = {}, {}
+    in_keys = seen_keys = False
+    identity = ("role", "run_id", "master_replid", "master_repl_offset", "loading",
+                "master_link_status", "master_sync_in_progress", "slave_repl_offset")
+    for line in text.splitlines():
+        if line.startswith("#"):
+            in_keys = line == "# Keyspace"
+            if in_keys and seen_keys:
+                raise VkError(where, "repeated INFO Keyspace section")
+            seen_keys = seen_keys or in_keys
+        elif line and in_keys:
+            db = re.fullmatch(r"db(0|[1-9][0-9]{0,9}):keys=([0-9]{1,20}),expires=([0-9]{1,20})(?:,.*)?", line)
+            if (not db or int(db[1]) in counts or int(db[3]) > int(db[2]) or line.count("keys=") != 1
+                    or line.count("expires=") != 1):
+                raise VkError(where, "invalid database counts in INFO")
+            counts[int(db[1])] = int(db[2])
+        elif ":" in line:
+            key, value = line.split(":", 1)
+            if (key in identity and key in i) or re.fullmatch(r"db\d+", key):
+                raise VkError(where, "ambiguous INFO response")
+            i[key] = value
+    if not seen_keys:
+        raise VkError(where, "missing INFO Keyspace section")
     if (i.get("role") not in ("master", "slave") or not i.get("run_id") or not i.get("master_replid")
             or not i.get("master_repl_offset") or i.get("loading") not in ("0", "1")
             or (i["role"] == "slave" and (i.get("master_link_status") not in ("up", "down")
@@ -449,8 +521,7 @@ def parse_facts(where, text):
     f = {"role": "primary" if i["role"] == "master" else "replica",
          "version": i.get("valkey_version") or i.get("redis_version", "?"),
          "run_id": i.get("run_id", ""), "loading": i.get("loading") == "1",
-         "keys": sum(int(v.split(",")[0].split("=")[1]) for k, v in i.items() if re.match(r"^db\d+$", k)),
-         "dbs": sorted(int(k[2:]) for k in i if re.match(r"^db\d+$", k)),
+         "keys": sum(counts.values()), "dbs": sorted(counts), "key_counts": counts,
          "replid": i.get("master_replid", ""), "replid2": i.get("master_replid2", ""),
          "second_offset": int(i.get("second_repl_offset", -1)), "offset": int(i.get("master_repl_offset", 0)),
          "failover": i.get("master_failover_state", "no-failover"),
@@ -701,26 +772,61 @@ def cmd_status(args):
 
 # ---------------------------------------------------------------- verify
 
-def digests(args, where, dbs, ttl, count=1000):
-    """{(db, key bytes): (type, digest)} for every key of a node, read with SCAN."""
+class ChangingView(VkError):
+    """A retry might get a stable observation once replication catches up."""
+
+
+def ready_to_scan(where, info):
+    if info.get("loading") or info.get("syncing"):
+        raise ChangingView(where, "the data set is still loading or synchronizing")
+
+
+def match_scan(s, where, expected):
+    actual = session_facts(s, where)
+    ready_to_scan(where, actual)
+    for field in ("run_id", "role", "replid", "keys", "dbs", "key_counts"):
+        if actual[field] != expected[field]:
+            raise ChangingView(where, "the server or keyspace changed during the scan")
+
+
+def digests(args, where, dbs, ttl, expected, count=1000):
+    """One connection per side, including identity checks on that connection."""
     s = Session(args, where)
     res = {}
     try:
+        match_scan(s, where, expected[where])
         for db in dbs:
-            r = s.q("SELECT", str(db))
-            if isinstance(r, Err):
-                raise VkError(where, r)
-            cur = "0"
+            before = len(res)
+            if s.q("SELECT", str(db)) != "OK":
+                raise VkError(where, "could not select the requested database")
+            cur, cursors = "0", set()
             while True:
                 r = s.q("EVAL_RO", DIGEST_LUA, "0", cur, str(count), "1" if ttl else "0")
-                if isinstance(r, Err) or not isinstance(r, list):
-                    raise VkError(where, str(r))
+                if not isinstance(r, list) or not r or not isinstance(r[0], str) or not re.fullmatch("[0-9]{1,20}", r[0]):
+                    raise VkError(where, "could not read a complete digest page. Check server support and permissions")
                 cur = r[0]
+                if cur in cursors:
+                    raise VkError(where, "repeated SCAN cursor")
+                cursors.add(cur)
                 for line in r[1:]:
-                    hx, typ, dg = line.split(" ")
-                    res[(db, bytes.fromhex(hx))] = (typ, dg)
+                    if not isinstance(line, str) or isinstance(line, Err):
+                        raise VkError(where, "invalid digest record")
+                    fields = line.split(" ")
+                    if (len(fields) != 3 or len(fields[0]) % 2 or not re.fullmatch("[0-9a-f]*", fields[0])
+                            or not fields[1] or not re.fullmatch("[0-9a-f]{40}", fields[2])):
+                        raise VkError(where, "invalid digest record")
+                    key, digest = (db, bytes.fromhex(fields[0])), (fields[1], fields[2])
+                    # SCAN can return the same key more than once.
+                    if key in res and res[key] != digest:
+                        raise ChangingView(where, "a key changed during the scan")
+                    res[key] = digest
                 if cur == "0":
                     break
+            if len(res) - before != expected[where]["key_counts"].get(db, 0):
+                raise ChangingView(where, "the number of keys scanned in a database does not match INFO")
+        match_scan(s, where, expected[where])
+        if len(res) != expected[where]["keys"]:
+            raise ChangingView(where, "the number of scanned keys does not match INFO")
     finally:
         s.close()
     return res
@@ -728,8 +834,12 @@ def digests(args, where, dbs, ttl, count=1000):
 
 def compare(args):
     me, peer = both(facts, args)
+    if me["run_id"] == peer["run_id"]:
+        raise VkError("comparison", "both endpoints reach the same server")
+    ready_to_scan("local", me)
+    ready_to_scan("peer", peer)
     dbs = sorted(set(me["dbs"]) | set(peer["dbs"]))
-    a, b = both(digests, args, dbs, not args.ignore_ttl)
+    a, b = both(digests, args, dbs, not args.ignore_ttl, {"local": me, "peer": peer})
     return {"keys_here": len(a), "keys_peer": len(b),
             "only_here": sorted(k for k in a if k not in b), "only_peer": sorted(k for k in b if k not in a),
             "differ": sorted(k for k in a if k in b and a[k] != b[k]),
@@ -741,12 +851,17 @@ def identical(res):
 
 
 def compare_wait(args, wait):
-    end = time.time() + wait
+    end = time.monotonic() + wait
     while True:
-        res = compare(args)
-        if identical(res) or time.time() >= end:
-            return res
-        time.sleep(1)
+        try:
+            res = compare(args)
+        except ChangingView:
+            if time.monotonic() >= end:
+                raise
+        else:
+            if (identical(res) and res["keys_here"] >= args.min_keys) or time.monotonic() >= end:
+                return res
+        time.sleep(min(1, max(0, end - time.monotonic())))
 
 
 def keyname(k):
@@ -771,18 +886,35 @@ def print_diff(res, limit):
 
 
 def cmd_verify(args):
-    res = compare_wait(args, args.wait)
+    try:
+        res = compare_wait(args, args.wait)
+    except VkError:
+        if not args.json:
+            raise
+        say(json.dumps({"identical": False, "error": "cannot_compare"}))
+        return 2
     ok = identical(res)
+    if ok and res["keys_here"] < args.min_keys:
+        if args.json:
+            say(json.dumps({"identical": False, "error": "below_min_keys", "minimum": args.min_keys,
+                            "keys_here": res["keys_here"], "keys_peer": res["keys_peer"]}))
+        else:
+            say("CANNOT COMPARE: %d keys, expected at least %d" % (res["keys_here"], args.min_keys))
+        return 2
     if args.json:
-        say(json.dumps({"identical": ok, "keys_here": res["keys_here"], "keys_peer": res["keys_peer"],
-                        "differ": [keyname(k) for k in res["differ"]],
-                        "only_here": [keyname(k) for k in res["only_here"]],
-                        "only_peer": [keyname(k) for k in res["only_peer"]]}))
+        result = {"identical": ok, "keys_here": res["keys_here"], "keys_peer": res["keys_peer"]}
+        fields = ("differ", "only_here", "only_peer")
+        if args.summary:
+            result["counts"] = {field: len(res[field]) for field in fields}
+        else:
+            result.update({field: [keyname(k) for k in res[field]] for field in fields})
+        say(json.dumps(result))
         return 0 if ok else 1
     if ok:
         say("IDENTICAL: %d keys" % res["keys_here"])
         return 0
-    print_diff(res, args.limit)
+    if not args.summary:
+        print_diff(res, args.limit)
     say("DIFFERENT: %d keys here, %d on the peer; %d differ, %d only here, %d only on the peer"
         % (res["keys_here"], res["keys_peer"], len(res["differ"]), len(res["only_here"]), len(res["only_peer"])))
     return 1
@@ -989,14 +1121,14 @@ def promotion_gate(args, state):
     return True
 
 
-def session_facts(session):
+def session_facts(session, where="local"):
     reply = session.q("INFO")
     if not isinstance(reply, str) or isinstance(reply, Err):
-        raise VkError("local", "invalid INFO on the recovery connection")
+        raise VkError(where, "invalid INFO on the current connection")
     try:
-        return parse_facts("local", reply)
+        return parse_facts(where, reply)
     except (ValueError, IndexError):
-        raise VkError("local", "invalid replication information from INFO")
+        raise VkError(where, "invalid replication information from INFO")
 
 
 def require_missing_peer(args):
@@ -1355,7 +1487,7 @@ def run_cmd(args, conf):
     for n in args.network or []:
         cmd += ["--network", n]
     if not args.for_rejoin:
-        for p in args.publish or ["%d:%d" % (PORT, PORT)]:
+        for p in args.publish or ["127.0.0.1:6379:6379"]:
             cmd += ["-p", p]
     for m in mounts(args, conf):
         cmd += ["-v", m]
@@ -1515,7 +1647,7 @@ def cmd_quadlet(args):
             "Wants=network-online.target", "After=network-online.target", "",
             "[Container]", "ContainerName=%s" % args.name, "Image=%s" % args.image]
     unit += ["Network=%s" % n for n in args.network or []]
-    unit += ["PublishPort=%s" % p for p in args.publish or ["%d:%d" % (PORT, PORT)]]
+    unit += ["PublishPort=%s" % p for p in args.publish or ["127.0.0.1:6379:6379"]]
     unit += ["Volume=%s" % m for m in mounts(args, conf)]
     unit += ["PodmanArgs=--stop-timeout=60", "Exec=sh %s/start.sh" % CONF, "", "[Service]",
              "Restart=no", "TimeoutStartSec=300", "TimeoutStopSec=90", ""]
@@ -1728,7 +1860,7 @@ def main():
         p.add_argument("--data", default="valkeyduet-data", help="named volume or absolute host directory for the data")
         p.add_argument("--image", default=os.environ.get("VALKEYDUET_IMAGE", DEFAULT_IMAGE))
         p.add_argument("--network", action="append", help="container network, repeatable")
-        p.add_argument("--publish", action="append", help="port mapping, repeatable (default: 6379:6379)")
+        p.add_argument("--publish", action="append", help="port mapping, repeatable (default: 127.0.0.1:6379:6379). Specify this host's private address for replication.")
         p.add_argument("--require-replica", action="store_true",
                        help="the primary refuses writes while no replica is following it (min-replicas-to-write 1)")
         p.add_argument("--max-lag", type=int, default=10,
@@ -1804,7 +1936,9 @@ def main():
     p = sub.add_parser("verify", help="compare this node's keys with the peer's: count, type, content, expiry")
     node(p)
     p.add_argument("--wait", type=float, default=0, help="keep comparing for up to this many seconds")
-    p.add_argument("--ignore-ttl", action="store_true", help="do not compare expiry times")
+    p.add_argument("--min-keys", type=check_limit, default=0, help="minimum total keys required on each side")
+    p.add_argument("--summary", action="store_true", help="show counts without key names, including in JSON")
+    p.add_argument("--ignore-ttl", action="store_true", help="skip key and hash field expiry times")
     p.add_argument("--limit", type=int, default=10, help="keys to print (default 10)")
     p.add_argument("--json", action="store_true")
     p.set_defaults(fn=cmd_verify)

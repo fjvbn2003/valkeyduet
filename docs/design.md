@@ -249,23 +249,37 @@ as the scenario does.
 
 ## verify
 
-For every database that has keys, both nodes run the same read-only script
-(`EVAL_RO`) in steps of 1000 keys: one `SCAN` step, and for each key a SHA-1
-over its type, its content and its absolute expiry time. Strings are hashed as
-they are; hashes and sets are sorted first; lists, sorted sets and streams are
-hashed in their own order. Key names come back hex encoded, so a name with any
-byte in it survives the trip. The two lists are compared on the node where
-`verify` runs: keys only here, keys only on the peer, keys that differ (and
-whether the type differs).
+The check begins with `INFO` from two distinct server processes. For each
+connection, it checks the same process, role, replication ID and per-database
+key counts before and after scanning. It rejects a missing Keyspace section,
+an incomplete reply or a repeated cursor. Each database must yield as many
+distinct keys as it advertised. A duplicate key from
+[SCAN](https://valkey.io/commands/scan/) is allowed when its digest agrees.
 
-The two nodes are not frozen while this runs. A write that is on its way shows
-up as a difference; `--wait N` repeats the comparison until it is clean.
+Each read-only `EVAL_RO` call requests one page with `COUNT 1000`, a hint.
+Keys come back in hex so arbitrary bytes survive transport. The tool holds
+one digest per key on each side and compares database number, key, type and
+a SHA-1 digest of the value and expiry. These are checks for accidental
+differences. A matching digest is not cryptographic proof.
 
-`verify` only reports. A replica that differs from its primary is repaired by
-copying everything again: stop it, empty its data directory, `up`.
+- Hash fields include their absolute millisecond expiry from
+  [HPEXPIRETIME](https://valkey.io/commands/hpexpiretime/) on Valkey 9.
+  The script requests up to 128 fields at a time. `--ignore-ttl` excludes
+  field and key expiry. An unsupported command fails the pass.
+- Hashes and sets use a stable order. Lists, sorted sets and stream entries
+  preserve their order. [XINFO STREAM FULL COUNT 0](https://valkey.io/commands/xinfo-stream/)
+  returns the complete stream and group state. The comparison includes the
+  last generated ID, maximum deleted ID, number added, each group's last
+  delivered ID, consumers, pending IDs, owners and delivery counts. It omits
+  consumer activity times, delivery timestamps and lag estimates.
+- These scripts can delay normal service. Even one page may contain a very
+  large object. Pause writes and consumers and budget for the full scan.
 
-Not compared: stream consumer groups, and the remaining time of individual
-hash fields that have their own expiry.
+The nodes are sampled independently. Writes that preserve key counts can
+escape observation. A match is compatible with unreplicated data loss on
+both machines. Review acknowledged operations and role health separately.
+`verify` is read-only. Before repairing a difference, preserve both copies
+and follow the [recovery procedure](recovery.md).
 
 ## The two write-safety settings
 

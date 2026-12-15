@@ -180,3 +180,16 @@ PASS=0; FAIL=0
 ok() { PASS=$((PASS+1)); echo "  ok    $*"; }
 bad() { FAIL=$((FAIL+1)); echo "  FAIL  $*"; }
 check() { local d=$1; shift; if "$@" >/dev/null 2>&1; then ok "$d"; else bad "$d"; fi; }
+
+# An early return or a scenario with no checks must not silently pass.
+run_scenario() {
+  local before_pass=$PASS before_fail=$FAIL scenario_rc=0 scenario_skipped=0
+  "$1" || scenario_rc=$?
+  [ "$FAIL" = "$before_fail" ] || return 0
+  if [ "$scenario_rc" != 0 ]; then
+    bad "$1 returned $scenario_rc before completing"
+  elif [ "$PASS" = "$before_pass" ] && [ "$scenario_skipped" = 0 ]; then
+    bad "$1 produced no checks"
+  fi
+}
+skip_scenario() { scenario_skipped=1; echo "  skipped: $*"; }

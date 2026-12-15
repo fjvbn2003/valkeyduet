@@ -47,7 +47,8 @@ reproduce.
   replication stream and the peer account's login cross the link in the clear.
   Put the two nodes on a private link, or a tunnel such as WireGuard. TLS
   between the nodes is not implemented and not measured.
-- **Port 6379.** Publish it only where it is needed
+- **Port 6379.** New mappings default to loopback.
+  [Publish only on a private link](docs/operations.md#port-settings)
   (`--publish 192.0.2.1:6379:6379` binds it to the address on the link between
   the two servers) and allow it from the peer and your applications only.
 - **The role file contains the running settings after a role change.**

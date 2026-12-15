@@ -33,6 +33,44 @@ The two INFO responses must identify different processes, one primary, one repli
 - `lag_bytes` is the primary offset minus the replica offset, floored at zero. Polls are close in time and can straddle a write. No ceiling is imposed by default.
 - A live link can take a replication timeout to notice a partition. The probe cannot prove a particular acknowledged write was durable.
 
+## Compare both copies
+
+Run during a quiet interval with application writes and stream consumers
+paused. For a nonempty service, a useful first check is
+
+```sh
+bin/valkeyduet verify --json --summary --min-keys 1 --wait 30
+```
+
+Use a known minimum total across databases if you have one. Without
+`--min-keys` two empty instances can match. The minimum alone cannot
+prove that a particular order exists. Check important records against an
+independent ledger. `--summary` returns counts instead of key names and
+does the same amount of work. Full JSON includes names, which may contain
+customer identifiers.
+
+| Exit | Interpretation |
+| --- | --- |
+| 0 | Both scans matched at or above the requested minimum. |
+| 1 | The scans found a difference, even if a count also fell below the minimum. |
+| 2 | The comparison was incomplete or both copies matched below the minimum. Look for `cannot_compare` or `below_min_keys` in JSON. |
+
+The default compares key and hash field expiry times. `--ignore-ttl`
+skips both. Stream checks include groups, consumers, pending IDs, their
+owners and delivery counts. Acknowledging or claiming a message can change
+the result. Idle times, delivery timestamps and estimated lag are excluded.
+
+The scan is not a snapshot. `--wait` allows retries but does not bound the
+duration of one pass. A read-only script processes whole objects, including
+the entire stream and pending list. Large objects can delay other requests.
+Measure latency on a representative copy before scheduling. A change of
+process, role, replication ID or key counts during the scan invalidates the
+pass. The same process at both addresses cannot pass. Two isolated primaries
+may still be compared for loss assessment, so also inspect `check` and the
+intended writer before opening traffic.
+
+See the [comparison design](design.md#verify) and [failure tests](../test/results/verify-scope.md).
+
 ## Collect from a scheduler
 
 With [Duet Lab](https://github.com/fjvbn2003/duet-lab) checked out alongside this repository, run the following once a minute as the same operator. Use a private writable directory already configured in node_exporter and readable by the exporter.
@@ -82,3 +120,25 @@ Even an `exited` status may be temporary under a restart policy. `down`
 explicitly stops such a container and rechecks its full ID. Stop any
 external supervisor first. If shutdown cannot be confirmed, leave the
 volumes alone and investigate before starting a replacement.
+
+## Port settings
+
+New installations publish to `127.0.0.1` by default (6379).
+For replication across hosts, use the private IPs shown in the
+[quick start](../README.md#quick-start) with your own link addresses.
+An explicit `--publish` list replaces all default server mappings.
+A port mapping without the host IP can publish on every interface.
+
+Existing containers and units retain their original settings. Record your
+options before maintenance. Supply the private mapping every time you
+create a container or generate a unit. Freeze writes and verify backups
+and both nodes. Recreate one at a time and check replication and data
+before moving to the next.
+
+Inspect the runtime's `port` output, firewall and container network routes.
+Allow only intended clients and the peer. Loopback publication alone
+cannot isolate local users or containers sharing a bridge.
+[Docker before 28.0.0](https://docs.docker.com/engine/network/port-publishing/)
+also allowed access to localhost publications from the same L2 network.
+Check [Podman port settings](https://docs.podman.io/en/latest/markdown/podman-run.1.html)
+when using Podman.

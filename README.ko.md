@@ -89,7 +89,15 @@ Sentinel 도 클러스터도 구성하거나 시험하지 않았습니다.
 valkeyduet 은 남은 길을 택합니다. 평범한 복제와, 결정하는 사람입니다. 그 대가가
 위의 「먼저 읽어 주십시오」입니다.
 
+[쓰기 중단 시험](test/results/acknowledgements.md#한국어)에서 일반 SET,
+`WAIT 1 100`, 서버 지연 제한의 차이를 확인하세요. 값이 같아도 서로 다른 시점에
+만료될 수 있습니다. 복구할 때는 [필드 만료와 스트림 상태](test/results/verify-scope.md#한국어)도
+확인하세요.
+
 ## 빠른 시작
+
+포트는 기본적으로 `127.0.0.1`에만 게시됩니다. 두 서버를 연결할 때는 아래 예시 주소를
+서로 통신할 수 있는 각 서버의 사설망 주소로 바꾸세요. [포트와 업그레이드](docs/operations.ko.md#포트-설정)
 
 두 서버에 Podman(실측 5.8.2. Podman 문서에 따르면 Quadlet 은 4.4 이상)이나
 Docker(실측 29.7.2), Python 3.6 이상(실측 3.9.25, 3.9.6), Valkey 이미지가 있어야
@@ -113,9 +121,11 @@ bin/valkeyduet load valkeyduet-image.tar # 두 파일을 옮긴 뒤 서버마다
 (umask 077; set -C; bin/valkeyduet secret > duet.secret)  # 한 번만 생성하고 두 서버에 안전하게 배포
 
 # 서버 1 에서
-bin/valkeyduet up --role primary --peer server-2 --announce server-1 --secret-file duet.secret --data /srv/valkeyduet
+bin/valkeyduet up --role primary --peer 192.0.2.12 --announce 192.0.2.11 \
+  --publish 192.0.2.11:6379:6379 --secret-file duet.secret --data /srv/valkeyduet
 # 서버 2 에서
-bin/valkeyduet up --role replica --peer server-1 --announce server-2 --secret-file duet.secret --data /srv/valkeyduet
+bin/valkeyduet up --role replica --peer 192.0.2.11 --announce 192.0.2.12 \
+  --publish 192.0.2.12:6379:6379 --secret-file duet.secret --data /srv/valkeyduet
 
 bin/valkeyduet status
 bin/valkeyduet verify
@@ -174,7 +184,8 @@ switch 뒤에는 옛 primary 가 쓰기에 `READONLY` 로 답하므로, 애플�
 ### systemd 로 띄우기 (rootless Podman)
 
 ```sh
-bin/valkeyduet quadlet --role replica --peer server-1 --announce server-2 --secret-file duet.secret --data /srv/valkeyduet
+bin/valkeyduet quadlet --role replica --peer 192.0.2.11 --announce 192.0.2.12 \
+  --publish 192.0.2.12:6379:6379 --secret-file duet.secret --data /srv/valkeyduet
 systemctl --user daemon-reload
 systemctl --user start valkeyduet
 loginctl enable-linger "$USER"     # 이것이 없으면 로그아웃할 때 컨테이너가 멈춥니다
@@ -221,14 +232,14 @@ bin/valkeyduet check --prometheus --max-lag-bytes 1048576
 | `switch` | Valkey 의 `FAILOVER` 로 역할을 계획적으로 맞바꿉니다. 두 노드가 모두 살아 있어야 합니다. 어느 쪽에서 실행해도 됩니다. |
 | `promote --plan [--solo]` | 승격 후보와 손실 위험을 검토합니다. [승인 절차](docs/recovery.ko.md)를 거쳐야 역할이 바뀝니다. |
 | `rejoin [--yes]` | 옛 primary 였던 이 노드를 상대의 replica 로 만듭니다. `--yes` 가 없으면 이 노드에만 있는 것을 보여 주기만 합니다. 있으면 스냅샷부터 남깁니다. |
-| `verify [--wait N] [--ignore-ttl] [--json]` | 모든 키를 상대와 비교합니다. 타입, 내용, 만료 시각. 같으면 0, 다르면 1. |
+| `verify [--wait N] [--min-keys N] [--summary] [--ignore-ttl] [--json]` | 키, 만료 시각, 스트림 처리 상태를 비교합니다. 일치 0, 차이 1, 비교 불가 2. [검사 범위와 비용](docs/operations.ko.md#두-복사본-비교하기) |
 | `cli [인자]` | 이 노드의 관리자로 `valkey-cli` 를 실행합니다. |
 | `bundle [--out FILE]` | Valkey 이미지를 tar 파일로 저장하고 옆에 `FILE.sha256` 을 씁니다. 이미지를 받아 오지는 않으므로 그 장비에 이미지가 있어야 합니다. |
 | `load FILE` | FILE 을 `FILE.sha256` 과 대조해서 다르면 거부합니다. 같으면 올린 뒤 이미지의 id 와 플랫폼을 출력하고, 이 호스트와 프로세서 종류가 다른 이미지면 경고합니다. |
 | `version` | valkeyduet, Python, 런타임의 버전, 이 노드 컨테이너의 이미지와 그 id·플랫폼·런타임이 보여 주는 digest, Valkey 서버 버전. 컨테이너가 없으면 `up` 이 쓸 이미지를 설명합니다. |
 
 `up` 과 `quadlet` 은 이 밖에 `--data`(이름 있는 볼륨 또는 호스트 디렉터리),
-`--publish`(기본값 `6379:6379`), `--network`, `--image`, `--conf`, `--announce`,
+`--publish`(기본값 `127.0.0.1:6379:6379`), `--network`, `--image`, `--conf`, `--announce`,
 `--require-replica`, `--max-lag`, `--persistence aof|rdb|none`, `--backlog-size`,
 `--repl-timeout`, `--extra-config`, `--replace-data` 를 받습니다. 컨테이너를
 다루는 명령은 모두 `--runtime podman|docker` 를 받습니다.
@@ -496,9 +507,10 @@ server     Valkey 9.2.2
   그랬습니다.
 - **회선을 암호화하지 않습니다.** 노드 사이 TLS 가 없습니다. 전용 회선이나 터널을
   쓰십시오([SECURITY.md](SECURITY.md)).
-- **`verify` 는 모든 키를 훑습니다.** 두 노드에서 스크립트로 한 번에 1000개씩
-  읽고, 키마다 다이제스트 하나를 메모리에 둡니다. 작은 키 200001개까지 쟀습니다.
-  스트림의 컨슈머 그룹과 해시 필드별 만료는 비교하지 않습니다.
+- **`verify`는 모든 키를 읽습니다.** 키마다 다이제스트를 메모리에 보관하고 큰 스트림이나
+  해시는 한 번에 처리하므로 다른 요청이 지연될 수 있습니다. 쓰기를 멈추고 운영 규모의
+  복사본으로 먼저 시험하세요. `bin/valkeyduet verify --min-keys 1 --summary --json`은
+  데이터가 있어야 통과하며 키 이름을 출력하지 않습니다. [재현 시험](test/results/verify-scope.md#한국어)
 - **ACL 사용자와, 실행 중에 `CONFIG SET` 으로 바꾼 설정은 복제되지 않고** 재시작
   뒤에 남지도 않습니다. 파일에 적어 두 노드에 `--extra-config` 로 넘기십시오.
 - **replica 는 하나입니다.** primary 에 replica 가 둘 이상이면 `switch` 가

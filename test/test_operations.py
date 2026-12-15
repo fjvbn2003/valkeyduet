@@ -16,6 +16,25 @@ tool = runpy.run_path(str(CLI))
 write = tool["write_private"]
 
 
+class PublishedPorts(unittest.TestCase):
+    def test_loopback_default_and_explicit_link_address(self):
+        with tempfile.TemporaryDirectory() as d:
+            secret = Path(d, "secret")
+            secret.write_text("x" * 32)
+            for action, flag in (("up", "-p "), ("quadlet", "PublishPort=")):
+                cmd = [sys.executable, str(CLI), action, "--dry-run", "--runtime", "podman",
+                       "--conf", str(Path(d, "conf")), "--secret-file", str(secret),
+                       "--peer", "two"] + "--role primary --announce one".split()
+                text = subprocess.check_output(cmd, universal_newlines=True)
+                self.assertIn(flag + "127.0.0.1:6379:6379", text)
+                self.assertNotIn(flag + "6379:", text)
+                link = "192.0.2.11:6379:6379"
+                text = subprocess.check_output(cmd + ["--publish", link], universal_newlines=True)
+                self.assertIn(flag + link, text)
+                self.assertNotIn(flag + "127.0.0.1:", text)
+            self.assertFalse(Path(d, "conf").exists())
+
+
 class PrivateFiles(unittest.TestCase):
     def test_replace_preserves_previous_reader_and_unrelated_files(self):
         # A reader that already opened the old file must see a complete old version.

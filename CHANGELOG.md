@@ -7,6 +7,24 @@ While the version is 0.x, any release may change commands, options or output.
 
 ## [Unreleased]
 
+- Reject an unknown scenario before starting any containers. Count an
+  incomplete run or an empty scenario as a test failure. Return 77 when
+  all requested scenarios are explicitly skipped.
+
+### Port defaults
+
+- **Breaking**. New host port mappings default to loopback. Set `--publish`
+  explicitly for a two-host deployment. Existing containers and units
+  keep their previous bindings. [Check your installation](docs/operations.md#port-settings).
+
+### Verification
+
+- Compare stream groups, pending deliveries and individual hash field
+  expiry. Validate server identity and the number of distinct keys
+  scanned in every database. The default hash check requires Valkey 9.
+- Add `verify --summary` for counts without key names and `--min-keys`
+  to reject an unexpectedly empty comparison. See [results](test/results/verify-scope.md).
+
 ### Breaking changes
 
 - Require a five-minute, single-use `promote --plan` confirmation, a

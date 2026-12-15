@@ -121,8 +121,7 @@ node up as primary in 797 ms (new data directory, 0 keys)
 ```
 
 `--announce` is the address at which the other server reaches this one, and
-`--publish` binds the port to that address instead of every address of the
-server. The data goes into a named volume called `valkeyduet-data`. To keep it
+`--publish` binds the port to that address instead of loopback. The data goes into a named volume called `valkeyduet-data`. To keep it
 in a directory of your choice, add `--data /srv/valkeyduet` (an absolute path;
 the directory must exist and belong to you).
 
