@@ -7,6 +7,11 @@ While the version is 0.x, any release may change commands, options or output.
 
 ## [Unreleased]
 
+- Read the system monotonic clock in whole seconds for operator confirmation
+  on Python 3.6, where `clock_gettime_ns` is unavailable. Refuse promotion
+  if either clock cannot be read. The five-minute window and one-use
+  confirmation rules are unchanged.
+
 - Check `SENTINEL CKQUORUM` before, during and after a monitor outage
   without granting the observers authority to promote a replica.
 

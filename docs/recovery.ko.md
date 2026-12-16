@@ -1,6 +1,6 @@
 # Valkey 두 노드의 수동 복구
 
-[주 VM 정지와 수동 복구 시험 2회](../test/results/manual-recovery.md)
+[주 VM 정지와 수동 복구 시험 2회](../test/results/manual-recovery.md) · [만료된 승인 거부와 재합류 시험](../test/results/approval-expiry.md#한국어)
 
 [English](recovery.md) · [상태 확인](operations.ko.md) · [처음으로](../README.ko.md)
 
@@ -18,15 +18,33 @@ bin/valkeyduet promote --plan
 ```
 
 같은 호스트와 사용자, 같은 옵션으로 5분 안에 한 번만 확인할 수 있습니다.
-실제 확인 코드와 공개해도 되는 작업 기록 번호를 입력하세요.
+격리 증거와 승인한 요청을 확인하고 손실 위험을 수용할 때만 다음 블록을 실행하세요.
+대화형 터미널에서 안내에 따라 코드를 입력한 뒤 공개해도 되는 기록 번호를 입력합니다.
+확신할 수 없다면 Ctrl+C로 입력을 취소하고 쓰기를 중단한 상태로 유지하세요.
 
 ```sh
-read -r CODE
-read -r RECORD
-bin/valkeyduet promote --confirm "$CODE" --peer-fenced "$RECORD" --accept-data-loss
+(
+  if ! test -t 0
+  then
+    printf '%s\n' '대화형 터미널에서 실행하세요.' >&2
+    exit 1
+  fi
+  printf '%s\n' '방금 검토한 계획의 일회용 코드를 입력하세요' >&2
+  IFS= read -r CODE || exit 1
+  test -n "$CODE" || exit 1
+  printf '%s\n' '격리를 확인한 작업 기록 번호를 입력하세요' >&2
+  IFS= read -r RECORD || exit 1
+  test -n "$RECORD" || exit 1
+  bin/valkeyduet promote --confirm "$CODE" --peer-fenced "$RECORD" --accept-data-loss
+)
 ```
 
 ## 승격을 중단할 조건
+
+- 확인 코드는 실제 시각과 시스템 단조 시계로 유효 시간을 검사합니다.
+  어느 한쪽에서라도 5분이 지나거나 시간이 거꾸로 가거나 시각을 읽을 수 없으면
+  중단합니다. 호스트를 확인하고 다시 검토하세요. 이전 코드와 기록 번호를
+  스크립트에 저장하거나 반복해서 제출하지 마세요.
 
 - 상대가 살아 있는지 모르면 멈추세요. 방화벽 단절, 접속 거부, DNS 오류만으로
   물리적 격리를 증명할 수 없습니다. 이전 노드의 자동 기동을 함께 차단하세요.

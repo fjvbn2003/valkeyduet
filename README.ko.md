@@ -1,16 +1,37 @@
 # valkeyduet
 
-[![CI](https://github.com/fjvbn2003/valkeyduet/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/fjvbn2003/valkeyduet/actions/workflows/ci.yml)
-
-[English](README.md) · [빠른 시작](#빠른-시작) · [모니터링과 복구](docs/operations.ko.md) · [통신 단절 실험](https://github.com/fjvbn2003/duet-lab/blob/main/README.ko.md) · [두 VM 시험 결과](test/results/operations.md) · [주 VM 정지와 수동 복구 시험](test/results/manual-recovery.md#한국어)
-
-[데모 열기](https://fjvbn2003.github.io/duet-lab/?engine=valkey&lang=ko) · [백업 복원 실험](https://fjvbn2003.github.io/duet-lab/recovery.html?engine=valkey&lang=ko) · [12개 도구 비교](https://fjvbn2003.github.io/duet-lab/tools.html?tool=valkeyduet&lang=ko) · [기여 안내](CONTRIBUTING.ko.md) · [브랜치 전략](BRANCHING.md#한국어)
+[English](README.md) · [빠른 시작](#빠른-시작) · [모니터링과 복구](docs/operations.ko.md) · [Wiki](https://github.com/fjvbn2003/valkeyduet/wiki) · [기여 안내](CONTRIBUTING.ko.md) · [보안 제보](SECURITY.md) · [![CI](https://github.com/fjvbn2003/valkeyduet/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/fjvbn2003/valkeyduet/actions/workflows/ci.yml)
 
 **Valkey 서버 두 대에서 언제 쓰기 역할을 넘길지 직접 결정합니다.**
 정기 점검에는 `switch`를 사용하고, 장애 시에는 수동 승격 전에 데이터 유실 위험을
 확인합니다. 이전 프라이머리를 다시 연결할 때 사라질 키도 미리 볼 수 있습니다.
 Podman 또는 Docker에 프라이머리 한 대와 복제본 한 대를 둡니다.
 Sentinel이나 세 번째 투표 노드가 없고 자동으로 승격하지 않습니다.
+
+[SET은 128건 성공했는데 B에는 키가 64개만 남은 실험](https://fjvbn2003.github.io/duet-lab/cases/ko/valkeyduet.html). 복제 연결을 끊고 A를 멈췄습니다. A를 격리할 수 없다면 B를 읽기 전용으로 유지하세요. 최근 하트비트만으로 남은 쓰기 건수를 알 수 없습니다. [설치 없이 재생](https://fjvbn2003.github.io/duet-lab/?engine=valkey&lang=ko).
+
+## B는 언제 A보다 뒤처졌나요?
+
+`main`에서 **Code → Download ZIP**을 선택하고 압축을 푼 `valkeyduet-main` 폴더에서 실행하세요. Git으로 받았다면 저장소 최상위 폴더를 사용하세요.
+
+[별도 시험](test/results/two-guest.json)에서 두 VM 사이의 연결을 끊고 A에 `v2`를 썼습니다. Python 3.9 이상으로 양쪽에서 Valkey 키 하나를 읽은 기록을 재생합니다. 서버 접속이나 설정 변경은 없습니다.
+
+```sh
+python3 -I -B test/replay.py --lang ko
+```
+
+예상 출력
+
+```text
+valkeyduet  기록 재생
+연결  A=v1  B=v1  검사 통과
+단절  A=v2  B=v1  peer_unavailable
+재연결  A=v2  B=v2  검사 통과
+```
+
+복제본에는 이전 값이 남았습니다. 운영자가 A를 격리하고 어떤 쓰기가 B에 도착했는지 확인할 때까지 B를 읽기 전용으로 두세요. 마지막 줄에서 일치를 확인한 범위는 표본 한 건입니다.
+
+## 배포 전 확인 사항
 
 > **먼저 읽어 주십시오.**
 >
@@ -103,6 +124,8 @@ valkeyduet 은 남은 길을 택합니다. 평범한 복제와, 결정하는 사
 확인하세요.
 
 ## 빠른 시작
+
+처음에는 실제 계정과 데이터가 없는 시험용 노드 두 대를 사용하세요. [설치와 롤백](https://github.com/fjvbn2003/duet-lab/blob/main/docs/deployment.ko.md)에서 검증한 클라이언트를 준비하는 방법을 확인하세요. 도구를 이전 버전으로 돌려도 엔진 데이터는 복원되지 않습니다.
 
 포트는 기본적으로 `127.0.0.1`에만 게시됩니다. 두 서버를 연결할 때는 아래 예시 주소를
 서로 통신할 수 있는 각 서버의 사설망 주소로 바꾸세요. [포트와 업그레이드](docs/operations.ko.md#포트-설정)
@@ -308,12 +331,25 @@ bin/valkeyduet promote --plan
 ```
 
 같은 호스트와 사용자, 같은 옵션으로 5분 안에 한 번만 확인할 수 있습니다.
-실제 확인 코드와 공개해도 되는 작업 기록 번호를 입력하세요.
+격리 증거와 승인한 요청을 확인하고 손실 위험을 수용할 때만 다음 블록을 실행하세요.
+대화형 터미널에서 안내에 따라 코드를 입력한 뒤 공개해도 되는 기록 번호를 입력합니다.
+확신할 수 없다면 Ctrl+C로 입력을 취소하고 쓰기를 중단한 상태로 유지하세요.
 
 ```sh
-read -r CODE
-read -r RECORD
-bin/valkeyduet promote --confirm "$CODE" --peer-fenced "$RECORD" --accept-data-loss
+(
+  if ! test -t 0
+  then
+    printf '%s\n' '대화형 터미널에서 실행하세요.' >&2
+    exit 1
+  fi
+  printf '%s\n' '방금 검토한 계획의 일회용 코드를 입력하세요' >&2
+  IFS= read -r CODE || exit 1
+  test -n "$CODE" || exit 1
+  printf '%s\n' '격리를 확인한 작업 기록 번호를 입력하세요' >&2
+  IFS= read -r RECORD || exit 1
+  test -n "$RECORD" || exit 1
+  bin/valkeyduet promote --confirm "$CODE" --peer-fenced "$RECORD" --accept-data-loss
+)
 ```
 
 [복구 절차 및 업그레이드 주의 사항](docs/recovery.ko.md)을 읽고 기존 노드를
@@ -374,6 +410,10 @@ primary 가 어떻게 하느냐입니다. 숫자는 모두 두 릴리스 실행�
 죽으면 남은 노드는 설정한 기준을 넘긴 뒤 `NOREPLICAS Not enough good replicas to write.` 로 쓰기를
 거부합니다. 승격 뒤에도 복제본이 필요합니다. 복제본이 없는 상태에서의 쓰기 위험을
 승인한 경우에만 [두 단계 모두에 `--solo`를 지정](docs/recovery.ko.md)하세요.
+
+[단절 뒤에도 쓰기가 몇 건이나 더 성공할까요?](test/results/write-limit.md#한국어)
+`--max-lag 1`에서 VM 두 대로 세 번 시험하니 A가 9건, 10건, 10건을 더 받았습니다.
+그동안 B에는 새 키가 없었습니다. A가 살아 있어 연결 복구 뒤 모두 B에 도착했습니다.
 
 특정 쓰기 한 건이 replica 에 닿았는지 알아야 하는 클라이언트는 그 쓰기 뒤에
 `WAIT 1 <ms>` 를 보내고, 0 이 돌아오면 「확인되지 않음」으로 다룹니다. 쓰기마다
@@ -550,16 +590,10 @@ make clean                  # 목록에서 ID를 확인한 후 make clean RUN=<�
 
 ## 관련 프로젝트
 
-듀엣 시리즈는 Podman 이나 Docker 만 있는 온프레미스 서버 두 대를 위한 도구 모음이고,
-서비스마다 작은 도구가 하나씩 있습니다. 세 번째 노드, 공유 스토리지, Kubernetes 가 필요
-없으며, 자동으로 절체되는 것은 없습니다.
+서비스 노드는 두 대입니다. 자동 승격은 없습니다. 쓰기 역할을 바꿀 때는 기존 쓰기 경로가 차단됐는지 먼저 확인하세요.
 
-| 도구 | 서비스 | 두 노드의 동작 방식 |
-|:---|:---|:---|
-| [pgduet](https://github.com/fjvbn2003/pgduet) | PostgreSQL 16 | 두 노드가 모두 쓰기를 받고, 논리 복제로 서로를 따라갑니다 |
-| [mariaduet](https://github.com/fjvbn2003/mariaduet) | MariaDB 11.8 | 두 노드가 모두 쓰기를 받고, GTID 복제로 서로를 따라갑니다 |
-| [weedduet](https://github.com/fjvbn2003/weedduet) | SeaweedFS 3.85 | 독립된 클러스터 둘을 `filer.sync` 로 잇습니다 |
-| **valkeyduet** (이 저장소) | Valkey 9.2 | primary 하나와 replica 하나를 두고, 전환·승격·재합류를 손으로 합니다 |
+[두 VM 시험 결과](test/results/operations.md) · [주 VM 정지와 수동 복구 시험](test/results/manual-recovery.md#한국어) · [만료된 승인 거부와 재합류 시험](test/results/approval-expiry.md#한국어)
 
-pgduet 과 mariaduet 은 두 노드가 모두 쓰기를 받습니다. Valkey 는 그럴 수 없어서,
-valkeyduet 은 primary 를 하나만 두고 그것을 바꾸는 일을 한 줄짜리로 만듭니다.
+[백업 복원 실험](https://fjvbn2003.github.io/duet-lab/recovery.html?engine=valkey&lang=ko) · [기존 방식과 비교](https://fjvbn2003.github.io/duet-lab/compare.html?tool=valkeyduet&lang=ko) · [도구 안내](https://fjvbn2003.github.io/duet-lab/tools.html?tool=valkeyduet&lang=ko) · [복구 사례 12개](https://fjvbn2003.github.io/duet-lab/cases/ko/)
+
+[문제 제보와 시험 결과 공유](https://github.com/fjvbn2003/valkeyduet/issues/new/choose) · [브랜치 전략](BRANCHING.md#한국어) · [비공개 보안 제보](SECURITY.md)

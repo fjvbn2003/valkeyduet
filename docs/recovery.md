@@ -1,6 +1,6 @@
 # Manual recovery of a two-node Valkey pair
 
-[Two guest-loss drills with manual recovery](../test/results/manual-recovery.md)
+[Two guest-loss drills with manual recovery](../test/results/manual-recovery.md) · [Expired approval and rejoin](../test/results/approval-expiry.md)
 
 [한국어](recovery.ko.md) · [Monitoring](operations.md) · [Overview](../README.md)
 
@@ -18,16 +18,34 @@ bin/valkeyduet promote --plan
 ```
 
 Confirm once within five minutes on the same host, as the same user and
-with the same options. Enter the displayed code and a non-secret incident
-or change reference on separate lines.
+with the same options. Run this block in an interactive terminal only after
+verifying isolation, reconciling accepted requests and accepting the risk of
+loss. Enter the code and a non-secret incident ID when prompted. If unsure,
+cancel input with Ctrl+C and keep writes paused.
 
 ```sh
-read -r CODE
-read -r RECORD
-bin/valkeyduet promote --confirm "$CODE" --peer-fenced "$RECORD" --accept-data-loss
+(
+  if ! test -t 0
+  then
+    printf '%s\n' 'Use an interactive terminal.' >&2
+    exit 1
+  fi
+  printf '%s\n' 'Enter the one-time plan code' >&2
+  IFS= read -r CODE || exit 1
+  test -n "$CODE" || exit 1
+  printf '%s\n' 'Enter the incident ID for the verified isolation' >&2
+  IFS= read -r RECORD || exit 1
+  test -n "$RECORD" || exit 1
+  bin/valkeyduet promote --confirm "$CODE" --peer-fenced "$RECORD" --accept-data-loss
+)
 ```
 
 ## When to stop
+
+- Confirmation needs both wall time and the system monotonic clock.
+  Stop if either reading is unavailable, moves backwards or reaches
+  five minutes since the plan. Check the host, then review a fresh plan.
+  Never save the code and record ID in a retry script.
 
 - If you cannot establish isolation, stop. A timeout, a DNS failure or a
   refused connection cannot prove the old writer is off. Block automatic

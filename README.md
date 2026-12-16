@@ -1,16 +1,37 @@
 # valkeyduet
 
-[![CI](https://github.com/fjvbn2003/valkeyduet/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/fjvbn2003/valkeyduet/actions/workflows/ci.yml)
-
-[한국어](README.ko.md) · [Quick start](#quick-start) · [Monitoring and recovery](docs/operations.md) · [Network partition lab](https://github.com/fjvbn2003/duet-lab) · [Two-VM trial](test/results/operations.md) · [Two manual recovery drills](test/results/manual-recovery.md)
-
-[Replay the outage](https://fjvbn2003.github.io/duet-lab/?engine=valkey) · [Restore drill](https://fjvbn2003.github.io/duet-lab/recovery.html?engine=valkey) · [Compare 12 tools](https://fjvbn2003.github.io/duet-lab/tools.html?tool=valkeyduet) · [Contribute](CONTRIBUTING.md) · [Branches](BRANCHING.md)
+[한국어](README.ko.md) · [Quick start](#quick-start) · [Monitoring and recovery](docs/operations.md) · [Wiki](https://github.com/fjvbn2003/valkeyduet/wiki) · [Contribute](CONTRIBUTING.md) · [Security](SECURITY.md) · [![CI](https://github.com/fjvbn2003/valkeyduet/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/fjvbn2003/valkeyduet/actions/workflows/ci.yml)
 
 **Move writes between two Valkey servers on your terms.** Use a planned
 `switch` for maintenance, inspect the risk before a manual `promote`,
-and see which keys would be lost before the old primary rejoins.
+and compare the keys at risk before the old primary rejoins.
 One primary and one replica run on Podman or Docker. There is no Sentinel,
 third voter or automatic failover.
+
+[128 successful SETs, only 64 keys on B](https://fjvbn2003.github.io/duet-lab/cases/valkeyduet.html). We cut replication and stopped A. Keep B read-only if you cannot isolate A. A recent heartbeat cannot tell you how many writes survived. [Replay the outage](https://fjvbn2003.github.io/duet-lab/?engine=valkey).
+
+## When did B fall behind A?
+
+On `main`, choose **Code → Download ZIP**. Open the extracted `valkeyduet-main` directory or the root of your clone.
+
+In a [separate trial](test/results/two-guest.json), we cut the link between two VMs and wrote `v2` to A. Use Python 3.9+ to replay both reads of one Valkey key at each step. This example never contacts a server or changes settings.
+
+```sh
+python3 -I -B test/replay.py
+```
+
+Expected output
+
+```text
+valkeyduet  recorded trial
+connected  A=v1  B=v1  check passed
+partitioned  A=v2  B=v1  peer_unavailable
+reconnected  A=v2  B=v2  check passed
+```
+
+The replica still had the old value. Keep B read-only until an operator has isolated A and checked which writes reached B. The last line confirms that one sample matched.
+
+## Before you deploy
 
 > **Read this first.**
 >
@@ -105,6 +126,9 @@ also check [hash field expiration and stream state](test/results/verify-scope.md
 Two matching values can expire at different times.
 
 ## Quick start
+
+Use two disposable nodes with synthetic data and dedicated test credentials.
+[Install and roll back](https://github.com/fjvbn2003/duet-lab/blob/main/docs/deployment.md) covers the verified client bundle. Rolling the client back does not undo database changes.
 
 Host ports default to `127.0.0.1`. To connect two hosts, replace the
 example addresses with the private link addresses of your servers.
@@ -313,13 +337,26 @@ bin/valkeyduet promote --plan
 ```
 
 Confirm once within five minutes on the same host, as the same user and
-with the same options. Enter the displayed code and a non-secret incident
-or change reference on separate lines.
+with the same options. Run this block in an interactive terminal only after
+verifying isolation, reconciling accepted requests and accepting the risk of
+loss. Enter the code and a non-secret incident ID when prompted. If unsure,
+cancel input with Ctrl+C and keep writes paused.
 
 ```sh
-read -r CODE
-read -r RECORD
-bin/valkeyduet promote --confirm "$CODE" --peer-fenced "$RECORD" --accept-data-loss
+(
+  if ! test -t 0
+  then
+    printf '%s\n' 'Use an interactive terminal.' >&2
+    exit 1
+  fi
+  printf '%s\n' 'Enter the one-time plan code' >&2
+  IFS= read -r CODE || exit 1
+  test -n "$CODE" || exit 1
+  printf '%s\n' 'Enter the incident ID for the verified isolation' >&2
+  IFS= read -r RECORD || exit 1
+  test -n "$RECORD" || exit 1
+  bin/valkeyduet promote --confirm "$CODE" --peer-fenced "$RECORD" --accept-data-loss
+)
 ```
 
 Follow the [recovery and upgrade procedure](docs/recovery.md) to rejoin
@@ -383,6 +420,10 @@ a maximum loss. With one node down, the other one eventually refuses
 writes with `NOREPLICAS Not enough good replicas to write.`, also after a
 `promote`. Only if you accept the risk of writing without a replica,
 [use `--solo` in both confirmation steps](docs/recovery.md).
+
+[How many writes still fit?](test/results/write-limit.md) With `--max-lag 1`,
+A accepted 9, 10 and 10 writes in three two-VM trials. B had none of those
+keys during the cut. A stayed up and all reached B after reconnection.
 
 A client that must know that one particular write reached the replica sends
 `WAIT 1 <ms>` after it and treats a reply of 0 as "not confirmed". Measured
@@ -564,16 +605,10 @@ scripts once with Docker and once with Podman.
 
 ## Related
 
-The duet series: one small tool per service, for two on-prem servers that have only
-Podman or Docker. No third node, no shared storage, no Kubernetes, and nothing fails
-over by itself.
+Two service nodes. No automatic promotion. Check the old writer is isolated before changing who can write.
 
-| Tool | Service | How the two nodes work |
-|:---|:---|:---|
-| [pgduet](https://github.com/fjvbn2003/pgduet) | PostgreSQL 16 | Both nodes writable, two-way logical replication |
-| [mariaduet](https://github.com/fjvbn2003/mariaduet) | MariaDB 11.8 | Both nodes writable, two-way GTID replication |
-| [weedduet](https://github.com/fjvbn2003/weedduet) | SeaweedFS 3.85 | Two independent clusters joined by `filer.sync` |
-| **valkeyduet** (this repository) | Valkey 9.2 | One primary and one replica; switch, promote and rejoin by hand |
+[Two-VM trial](test/results/operations.md) · [Two manual recovery drills](test/results/manual-recovery.md) · [Expired approval and rejoin](test/results/approval-expiry.md)
 
-pgduet and mariaduet keep both nodes writable. Valkey cannot, so valkeyduet keeps one
-primary and makes changing it a one-line job.
+[Restore drill](https://fjvbn2003.github.io/duet-lab/recovery.html?engine=valkey) · [Compare alternatives](https://fjvbn2003.github.io/duet-lab/compare.html?tool=valkeyduet&lang=en) · [Tool guide](https://fjvbn2003.github.io/duet-lab/tools.html?tool=valkeyduet&lang=en) · [12 recovery cases](https://fjvbn2003.github.io/duet-lab/cases/)
+
+[Report a problem or share a trial](https://github.com/fjvbn2003/valkeyduet/issues/new/choose) · [Branches](BRANCHING.md) · [Security](SECURITY.md)

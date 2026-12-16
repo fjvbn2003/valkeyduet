@@ -261,6 +261,9 @@ class Reconfiguration(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
+        home = mock.patch.dict(os.environ, HOME=str(self.root))
+        home.start()
+        self.addCleanup(home.stop)
         self.cfg = self.root / "conf"
         self.cfg.mkdir(mode=0o700)
         self.secret = self.root / "secret"
@@ -305,6 +308,9 @@ class Reconfiguration(unittest.TestCase):
             with self.subTest(command=cmd):
                 self.refuse(cmd, listing=b"other\nsaved-node\n")
                 self.refuse(cmd, rc=1)
+        # Both calls for the same node must use the same disposable lock.
+        locks = self.root / ".cache" / "valkeyduet" / "locks"
+        self.assertEqual(len(list(locks.glob("*"))), 1)
 
     def test_invalid_settings_cannot_overwrite_a_working_configuration(self):
         for flag, value in (

@@ -25,6 +25,8 @@ lint:
 	fi
 
 unit:
+	python3 -B test/test_replay.py
+	python3 -B test/test_write_limit.py
 	python3 test/test_verify.py
 	python3 test/test_operations.py
 	python3 test/test_promotion.py

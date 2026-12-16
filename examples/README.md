@@ -304,13 +304,26 @@ If the loss is unacceptable, leave writes paused.
 ```
 
 Confirm once within five minutes on the same host, as the same user and
-with the same options. Enter the displayed code and a non-secret incident
-or change reference on separate lines.
+with the same options. Run this block in an interactive terminal only after
+verifying isolation, reconciling accepted requests and accepting the risk of
+loss. Enter the code and a non-secret incident ID when prompted. If unsure,
+cancel input with Ctrl+C and keep writes paused.
 
 ```sh
-read -r CODE
-read -r RECORD
-./valkeyduet promote --confirm "$CODE" --peer-fenced "$RECORD" --accept-data-loss
+(
+  if ! test -t 0
+  then
+    printf '%s\n' 'Use an interactive terminal.' >&2
+    exit 1
+  fi
+  printf '%s\n' 'Enter the one-time plan code' >&2
+  IFS= read -r CODE || exit 1
+  test -n "$CODE" || exit 1
+  printf '%s\n' 'Enter the incident ID for the verified isolation' >&2
+  IFS= read -r RECORD || exit 1
+  test -n "$RECORD" || exit 1
+  ./valkeyduet promote --confirm "$CODE" --peer-fenced "$RECORD" --accept-data-loss
+)
 ```
 
 Follow the [recovery and upgrade procedure](../docs/recovery.md) to rejoin

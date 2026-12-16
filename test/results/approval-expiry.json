@@ -1,0 +1,132 @@
+{
+  "engine": "Valkey",
+  "observed_version": "9.2.2",
+  "image": "valkey/valkey@sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91",
+  "cli_sha256": "7fcec8a220ed4cae7a267597a4d9f122eeb2491f75d4dd197591f965555372cc",
+  "rechecked_with_cli_sha256": "0bdc5eb0fd867413fdd2addfcf633ddc17430428cb87c8ac5d025ffebfd4b337",
+  "other_pairs_on_same_hosts": 2,
+  "guests": 2,
+  "os": "Rocky Linux 9.8 x86_64",
+  "python": "3.9.25",
+  "runtime": "rootless Podman 5.8.2",
+  "selinux": "Enforcing",
+  "automatic_restart": false,
+  "confirmation_window_s": 300,
+  "initial_acknowledged_values": 1,
+  "events": [
+    {
+      "at": "2026-12-15T19:43:08+00:00",
+      "step": "baseline",
+      "writer": "a",
+      "role_and_health_checked_both": true,
+      "verified_both": true,
+      "matched_values_per_node": 1
+    },
+    {
+      "at": "2026-12-15T19:43:09+00:00",
+      "step": "connected",
+      "plan_refused": true,
+      "role_unchanged": true
+    },
+    {
+      "at": "2026-12-15T19:45:14+00:00",
+      "step": "writer_halted",
+      "role_unchanged": true,
+      "still_readable": true,
+      "check_exit": 1,
+      "peer_unavailable": true
+    },
+    {
+      "at": "2026-12-15T19:45:18+00:00",
+      "step": "missing_approval",
+      "promotion_refused": true,
+      "role_unchanged": true
+    },
+    {
+      "at": "2026-12-15T19:45:47+00:00",
+      "step": "review",
+      "role_unchanged": true
+    },
+    {
+      "at": "2026-12-15T19:54:26+00:00",
+      "step": "expired_plan",
+      "exit_code": 1,
+      "elapsed_wall_s": 517,
+      "elapsed_monotonic_s": 516,
+      "role_unchanged": true,
+      "original_value": true
+    },
+    {
+      "at": "2026-12-15T19:54:57+00:00",
+      "step": "review",
+      "role_unchanged": true
+    },
+    {
+      "at": "2026-12-15T19:55:39+00:00",
+      "step": "manual_confirmation",
+      "original_writer_off": true,
+      "operator_confirmed": true,
+      "prior_values_retained": 1,
+      "new_value_acknowledged": true,
+      "confirmation_to_new_write_s": 7.46
+    },
+    {
+      "at": "2026-12-15T19:57:08+00:00",
+      "step": "power_return",
+      "stale_containers_running": 0
+    },
+    {
+      "at": "2026-12-15T19:57:10+00:00",
+      "step": "old_primary_inspection",
+      "published_ports": 0,
+      "old_value_retained": true
+    },
+    {
+      "at": "2026-12-15T19:57:19+00:00",
+      "step": "manual_rejoin",
+      "elapsed_s": 11.24
+    },
+    {
+      "at": "2026-12-15T19:57:22+00:00",
+      "step": "post_rejoin",
+      "writer": "b",
+      "role_and_health_checked_both": true,
+      "verified_both": true,
+      "matched_values_per_node": 2
+    },
+    {
+      "at": "2026-12-15T19:57:54+00:00",
+      "step": "post_write",
+      "writer": "b",
+      "role_and_health_checked_both": true,
+      "verified_both": true,
+      "matched_values_per_node": 3
+    },
+    {
+      "at": "2026-12-15T19:59:40+00:00",
+      "step": "pinned_cli_recheck",
+      "writer": "b",
+      "role_and_health_checked_both": true,
+      "verified_both": true,
+      "matched_values_per_node": 3
+    },
+    {
+      "at": "2026-12-15T19:59:42+00:00",
+      "step": "current_cli_recheck",
+      "writer": "b",
+      "role_and_health_checked_both": true,
+      "verified_both": true,
+      "matched_values_per_node": 3
+    }
+  ],
+  "experiment": {
+    "killed": "2026-12-15T19:44:07+00:00",
+    "fenced": "2026-12-15T19:44:23+00:00",
+    "seconds_before_initial_observation": 64,
+    "expired": "2026-12-15T19:54:46+00:00",
+    "back": "2026-12-15T19:57:02+00:00",
+    "verified": "2026-12-15T19:59:27+00:00",
+    "cleaned": "2026-12-15T20:02:13+00:00"
+  },
+  "transport_retry": "Repeated the post-write read and verification on both nodes after SSH exited 255 during verification on B. No write or rejoin was repeated."
+}

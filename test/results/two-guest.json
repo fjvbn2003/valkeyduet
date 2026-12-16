@@ -1,9 +1,9 @@
 {
-  "observed_at": "2026-12-15T03:33:45+00:00",
+  "observed_at": "2026-12-15T21:27:54+00:00",
   "steps": [
     {
       "phase": "connected",
-      "elapsed_ms": 889,
+      "elapsed_ms": 1168,
       "a": "v1",
       "b": "v1",
       "check": {
@@ -23,7 +23,7 @@
     },
     {
       "phase": "partitioned",
-      "elapsed_ms": 4653,
+      "elapsed_ms": 4909,
       "a": "v2",
       "b": "v1",
       "check": {
@@ -42,13 +42,13 @@
     },
     {
       "phase": "reconnected",
-      "elapsed_ms": 5594,
+      "elapsed_ms": 8395,
       "a": "v2",
       "b": "v2",
       "check": {
         "healthy": true,
         "metrics": {
-          "lag_bytes": 0,
+          "lag_bytes": 89,
           "local_primary": 1
         },
         "nodes": {
@@ -62,11 +62,11 @@
     }
   ],
   "verified": true,
-  "duration_ms": 8155,
+  "duration_ms": 10822,
   "engine": "valkey",
   "tool": "valkeyduet",
   "source_sha256": {
-    "bin/valkeyduet": "0bdc5eb0fd867413fdd2addfcf633ddc17430428cb87c8ac5d025ffebfd4b337"
+    "bin/valkeyduet": "7fcec8a220ed4cae7a267597a4d9f122eeb2491f75d4dd197591f965555372cc"
   },
   "image_tag": "docker.io/valkey/valkey:9.2",
   "image_id": "sha256:80a99d0da7e6849533d851751302285eac5204ba06c24db3a3763e01eb4336aa",
@@ -74,6 +74,10 @@
   "promtool": {
     "version": "3.5.0",
     "direct": "pass",
-    "collector": "pass"
-  }
+    "collector": "pass",
+    "image": "docker.io/prom/prometheus@sha256:63805ebb8d2b3920190daf1cb14a60871b16fd38bed42b857a3182bc621f4996"
+  },
+  "network": "WireGuard",
+  "collector_commit": "d96ef2792931431cdd74cd6666a6f7a730ea9f40",
+  "image_digest": "valkey/valkey@sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91"
 }
