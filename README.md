@@ -573,8 +573,8 @@ tests; compare image ids, not digests, between a pulled and a loaded image.)
 
 - **No automatic failover, no fencing.** Everything in "Read this first".
   Clients follow the primary only through [a load balancer](docs/routing.md) or
-  by trying both addresses. <!-- routing-ci: readme --> The HAProxy and
-  keepalived examples have not been run yet.
+  by trying both addresses. The HAProxy and keepalived examples ran in CI on one
+  machine, not between two servers.
 - **Writes stop when the primary stops** until a person promotes the replica.
 - **`rejoin` discards.** The node's own writes survive only in the snapshot.
   In all measured cases the rejoin was a full copy, also when the old primary

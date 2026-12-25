@@ -96,7 +96,7 @@ While the version is 0.x, any release may change commands, options or output.
   `examples/routing/`. `test/routing.sh` runs them with replaced addresses,
   ports, paths and container name, and CI does so on Ubuntu 24.04. `make routing`
   starts it. A unit test fails if the guide and the files
-  differ. <!-- routing-ci: changelog --> There is no result of these runs yet.
+  differ. The guide has the measured times.
 - Read-only `check` with JSON schema 1, Prometheus gauges and per-probe timeouts.
   See the [operations guide](docs/operations.md) and [two-guest trial](test/results/operations.md).
 - Check roles, replication history and lag without writing a canary.

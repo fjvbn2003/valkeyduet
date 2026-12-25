@@ -1,0 +1,59 @@
+valkeyduet routing: Docker version 28.0.4, build b8034c0, image docker.io/valkey/valkey:9.2, 2026-12-25T13:51:56Z
+# tool: valkeyduet 0.1.0, python 3.12.3, bash 5.2.21(1)-release
+# host: Linux 7.0.0-1018-aws x86_64, Ubuntu 24.04.5 LTS, 4 CPUs, 16464273408 B memory
+# runtime: docker client 28.0.4, engine 28.0.4 linux/amd64, Ubuntu 24.04.5 LTS, kernel 7.0.0-1018-aws, 4 CPUs, 16464273408 B memory
+# other containers running on this runtime when the run started: 0
+== keepalived: one address between two network namespaces
+  ok    side A runs the file exactly as shipped
+  | replaced on B: unicast_src_ip 192.0.2.12
+  | replaced on B: 192.0.2.11
+  | Keepalived v2.2.8 (04/04,2023), git commit v2.2.7-154-g292b299e+
+  ok    keepalived -t accepts the file on side a
+  ok    keepalived -t accepts the file on side b
+  ok    the two sides reach each other
+  ok    only A answers 200: the address is on A, since the start of keepalived: 3674 ms (before that: none; on neither side for 3643 ms)
+  ok    A answers 503 and B 200: the address is on B: 3875 ms (before that: a none; on neither side for 625 ms)
+  ok    A answers 200 again for 15 s: the address did not return by itself: 26 ms (before that: no change; on neither side for 0 ms)
+  ok    it was on B all that time
+  ok    B answers 503: the address is on A: 3877 ms (before that: b none; on neither side for 625 ms)
+  ok    never on both sides so far, in 689 samples
+  -- the two sides lose each other while both answer 200
+  ok    the two sides do not reach each other
+  ok    the documented limit, the address is on both sides: 3485 ms (before that: a; on neither side for 0 ms)
+  ok    the link is back: only B keeps the address: 266 ms (before that: both; on neither side for 0 ms)
+  -- recorded, not checked: the cable between the two is pulled while both answer 200
+  10 s later the address is on: none
+  15 s after it is plugged in again: b
+  | keepalived a: Fri Dec 25 13:51:57 2026: VRRP_Script(valkey_primary) succeeded
+  | keepalived a: Fri Dec 25 13:51:57 2026: (valkey) Entering BACKUP STATE
+  | keepalived a: Fri Dec 25 13:52:01 2026: (valkey) Entering MASTER STATE
+  | keepalived a: Fri Dec 25 13:52:05 2026: Script `valkey_primary` now returning 22
+  | keepalived a: Fri Dec 25 13:52:07 2026: VRRP_Script(valkey_primary) failed (exited with status 22)
+  | keepalived a: Fri Dec 25 13:52:07 2026: (valkey) Entering FAULT STATE
+  | keepalived a: Fri Dec 25 13:52:11 2026: Script `valkey_primary` now returning 0
+  | keepalived a: Fri Dec 25 13:52:11 2026: VRRP_Script(valkey_primary) succeeded
+  | keepalived a: Fri Dec 25 13:52:11 2026: (valkey) Entering BACKUP STATE
+  | keepalived a: Fri Dec 25 13:52:30 2026: (valkey) Entering MASTER STATE
+  | keepalived a: Fri Dec 25 13:52:46 2026: (valkey) Entering BACKUP STATE
+  | keepalived a: Fri Dec 25 13:53:05 2026: (valkey) Entering FAULT STATE
+  | keepalived a: Fri Dec 25 13:53:15 2026: (valkey) Entering BACKUP STATE
+  | keepalived b: Fri Dec 25 13:51:57 2026: (valkey): entering FAULT state (interface eth0 down)
+  | keepalived b: Fri Dec 25 13:51:57 2026: (valkey) entering FAULT state
+  | keepalived b: Fri Dec 25 13:51:57 2026: Script `valkey_primary` now returning 22
+  | keepalived b: Fri Dec 25 13:51:57 2026: VRRP_Script(valkey_primary) failed (exited with status 22)
+  | keepalived b: Fri Dec 25 13:52:05 2026: Script `valkey_primary` now returning 0
+  | keepalived b: Fri Dec 25 13:52:05 2026: VRRP_Script(valkey_primary) succeeded
+  | keepalived b: Fri Dec 25 13:52:05 2026: (valkey) Entering BACKUP STATE
+  | keepalived b: Fri Dec 25 13:52:08 2026: (valkey) Entering MASTER STATE
+  | keepalived b: Fri Dec 25 13:52:27 2026: Script `valkey_primary` now returning 22
+  | keepalived b: Fri Dec 25 13:52:29 2026: VRRP_Script(valkey_primary) failed (exited with status 22)
+  | keepalived b: Fri Dec 25 13:52:29 2026: (valkey) Entering FAULT STATE
+  | keepalived b: Fri Dec 25 13:52:33 2026: Script `valkey_primary` now returning 0
+  | keepalived b: Fri Dec 25 13:52:33 2026: VRRP_Script(valkey_primary) succeeded
+  | keepalived b: Fri Dec 25 13:52:33 2026: (valkey) Entering BACKUP STATE
+  | keepalived b: Fri Dec 25 13:52:42 2026: (valkey) Entering MASTER STATE
+  | keepalived b: Fri Dec 25 13:53:05 2026: (valkey) Entering FAULT STATE
+  | keepalived b: Fri Dec 25 13:53:15 2026: (valkey) Entering BACKUP STATE
+  | keepalived b: Fri Dec 25 13:53:19 2026: (valkey) Entering MASTER STATE
+  ok    the namespaces are gone
+== result: 14 ok, 0 failed, parts skipped: none (97 s)

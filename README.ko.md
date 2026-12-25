@@ -561,8 +561,8 @@ server     Valkey 9.2.2
 
 - **자동 장애 조치도, 격리도 없습니다.** 「먼저 읽어 주십시오」의 내용 전부입니다.
   클라이언트는 [로드 밸런서](docs/routing.ko.md)를 거치거나 두 주소를 모두 시도해야
-  primary 를 따라갑니다. <!-- routing-ci: readme --> HAProxy 와 keepalived 예시는 아직
-  실행해 보지 않았습니다.
+  primary 를 따라갑니다. HAProxy 와 keepalived 예시는 CI 의 한 서버 안에서 실행했고,
+  서버 두 대 사이에서는 시험하지 않았습니다.
 - **primary 가 멈추면 쓰기가 멈춥니다.** 사람이 replica 를 올릴 때까지입니다.
 - **`rejoin` 은 버립니다.** 그 노드에만 있던 쓰기는 스냅샷에만 남습니다. 잰 모든
   경우에 rejoin 은 전체 복사였고, 끊긴 동안 옛 primary 에 쓰기가 없었을 때도

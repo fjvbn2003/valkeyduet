@@ -94,8 +94,15 @@ id is the same before and after.
 | File | Script | Started (UTC) | Host, runtime | Result |
 |---|---|---|---|---|
 | [`routing-arm64-docker.log`](routing-arm64-docker.log) | `test/scenarios.sh t15 t16 t17` | 2026-12-25T01:24:54Z | arm64, macOS 26.5.2, Docker Desktop (engine 29.7.2) | 26 ok, 0 failed; 122 s |
+| [`routing-ci-ubuntu-haproxy-docker.log`](routing-ci-ubuntu-haproxy-docker.log) | `test/routing.sh haproxy` | 2026-12-25T13:50:00Z | CI runner, Docker 28.0.4, HAProxy 2.8.30 | 35 ok, 0 failed; 114 s |
+| [`routing-ci-ubuntu-haproxy-podman.log`](routing-ci-ubuntu-haproxy-podman.log) | `test/routing.sh haproxy` | 2026-12-25T13:48:53Z | CI runner, Podman 4.9.3, HAProxy 2.8.30 | 35 ok, 0 failed; 125 s |
+| [`routing-ci-ubuntu-keepalived.log`](routing-ci-ubuntu-keepalived.log) | `test/routing.sh keepalived` | 2026-12-25T13:51:56Z | CI runner, keepalived 2.2.8 | 14 ok, 0 failed; 97 s |
+| [`routing-ci-ubuntu-systemd.log`](routing-ci-ubuntu-systemd.log) | `test/routing.sh systemd` | 2026-12-25T13:53:37Z | CI runner, Docker 28.0.4, systemd 255 | 10 ok, 0 failed; 15 s |
 
-Unreleased version, after 0.1.0. No HAProxy, keepalived or systemd was involved.
+Unreleased version, after 0.1.0. No HAProxy, keepalived or systemd was involved
+in the first run. The CI logs are from
+[run 51794110672](https://github.com/fjvbn2003/valkeyduet/actions/runs/51794110672) of
+commit c93cf21, Ubuntu 24.04 on x86_64, without the runner's timestamps.
 
 ## Earlier runs
 

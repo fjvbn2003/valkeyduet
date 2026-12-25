@@ -1,0 +1,47 @@
+valkeyduet routing: Docker version 28.0.4, build b8034c0, image docker.io/valkey/valkey:9.2, 2026-12-25T13:53:37Z
+# tool: valkeyduet 0.1.0, python 3.12.3, bash 5.2.21(1)-release
+# host: Linux 7.0.0-1018-aws x86_64, Ubuntu 24.04.5 LTS, 4 CPUs, 16464273408 B memory
+# runtime: docker client 28.0.4, engine 28.0.4 linux/amd64, Ubuntu 24.04.5 LTS, kernel 7.0.0-1018-aws, 4 CPUs, 16464273408 B memory
+# other containers running on this runtime when the run started: 0
+== systemd: the user unit
+  | systemd 255 (255.4-1ubuntu8.19)
+  ok    systemd-analyze verify accepts the unit as shipped
+  ok    it refuses a copy that starts a missing program
+  | replaced: ExecStart=/usr/bin/python3 CHECKOUT/bin/valkeyduet serve --name vd-4751318cc6c68be89c943f49-a --listen 127.0.0.11:36867
+  ok    daemon-reload and enable --now
+  ok    it is wanted by default.target
+  ok    without a node /primary is 503, 51 ms after the start
+  ok    it keeps running without a node
+# image: docker.io/valkey/valkey:9.2, id sha256:db4e1e0e74d8dbcef825fc123f4e80f998f5cd7e8e3f3273642ee2b2aeb671b7, linux/amd64, digest valkey/valkey@sha256:4f4df4329a2987d49cc51196136f523cbba2f8bd331cca23a7d85ca058e2d28d
+# server: A Valkey 9.2.2, B Valkey 9.2.2, build 8beffab66b468358, as the container sees its system: Linux 7.0.0-1018-aws x86_64
+  ok    the pair is up: /primary is 200 after 1 ms, without a restart of the unit
+  ok    killed with SIGKILL: systemd started it again and /primary is 200, 2251 ms after the kill
+  ok    stop: inactive, no failure recorded
+  | ○ vd-4751318cc6c68be89c943f49-serve.service - valkeyduet role checks for a load balancer
+  |      Loaded: loaded (/home/runner/.config/systemd/user/vd-4751318cc6c68be89c943f49-serve.service; enabled; preset: enabled)
+  |     Drop-In: /home/runner/.config/systemd/user/vd-4751318cc6c68be89c943f49-serve.service.d
+  |              └─runtime.conf
+  |      Active: inactive (dead) since Fri 2026-12-25 13:53:52 UTC; 6ms ago
+  |    Duration: 156ms
+  |     Process: 22581 ExecStart=/usr/bin/python3 CHECKOUT/bin/valkeyduet serve --name vd-4751318cc6c68be89c943f49-a --listen 127.0.0.11:36867 (code=exited, status=0/SUCCESS)
+  |    Main PID: 22581 (code=exited, status=0/SUCCESS)
+  |         CPU: 87ms
+  | journal: Started vd-4751318cc6c68be89c943f49-serve.service - valkeyduet role checks for a load balancer.
+  | journal: serving the role of container vd-4751318cc6c68be89c943f49-a on 127.0.0.11 port 36867
+  | journal: primary: no (local_unavailable)  replica: no (local_unavailable)  health: no (local_unavailable peer_unavailable)
+  | journal: primary: yes  replica: no (not_replica)  health: no (peer_unavailable)
+  | journal: primary: yes  replica: no (not_replica)  health: no (link_down replication_id_mismatch unexpected_topology)
+  | journal: primary: yes  replica: no (not_replica)  health: yes
+  | journal: vd-4751318cc6c68be89c943f49-serve.service: Sent signal SIGKILL to main process 19920 (python3) on client request.
+  | journal: vd-4751318cc6c68be89c943f49-serve.service: Main process exited, code=killed, status=9/KILL
+  | journal: vd-4751318cc6c68be89c943f49-serve.service: Failed with result 'signal'.
+  | journal: vd-4751318cc6c68be89c943f49-serve.service: Scheduled restart job, restart counter is at 1.
+  | journal: Started vd-4751318cc6c68be89c943f49-serve.service - valkeyduet role checks for a load balancer.
+  | journal: serving the role of container vd-4751318cc6c68be89c943f49-a on 127.0.0.11 port 36867
+  | journal: primary: no (local_unavailable)  replica: no (local_unavailable)  health: no (local_unavailable)
+  | journal: primary: yes  replica: no (not_replica)  health: yes
+  | journal: Stopping vd-4751318cc6c68be89c943f49-serve.service - valkeyduet role checks for a load balancer...
+  | journal: stopped
+  | journal: Stopped vd-4751318cc6c68be89c943f49-serve.service - valkeyduet role checks for a load balancer.
+  ok    the unit is removed
+== result: 10 ok, 0 failed, parts skipped: none (15 s)

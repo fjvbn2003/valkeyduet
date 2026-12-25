@@ -87,9 +87,8 @@ and never start a probe. A probe that hangs is ended inside the container too.
 Copy [valkeyduet-serve.service](../examples/routing/valkeyduet-serve.service) to
 `~/.config/systemd/user/` and put in your own path and address.
 
-<!-- routing-ci: systemd -->
-> Not run yet. `test/routing.sh systemd` checks this file and starts it in a
-> user session.
+Run in CI with systemd 255. It answered 503 without a node and 200 once the node
+was up. After a SIGKILL it answered again 2.3 s later ([log](../test/results/routing-ci-ubuntu-systemd.log)).
 
 ```ini
 [Unit]
@@ -119,10 +118,9 @@ start the node. With Docker on a server that also has Podman, add
 
 The file is [haproxy.cfg](../examples/routing/haproxy.cfg).
 
-<!-- routing-ci: haproxy -->
-> Not run yet. `test/routing.sh haproxy` runs this file with HAProxy between a
-> client and two nodes. Check your own copy with `haproxy -c -f haproxy.cfg` and
-> rehearse a switch before you use it.
+Run in CI with HAProxy 2.8.30 between a client and two nodes on one machine
+([what was tested](#what-was-tested)). Check your own copy with
+`haproxy -c -f haproxy.cfg` and rehearse a switch before you use it.
 
 ```text
 global
@@ -174,9 +172,8 @@ backend valkey_replica
 
 ## keepalived
 
-<!-- routing-ci: keepalived -->
-> Not run yet. `test/routing.sh keepalived` runs this file in two network
-> namespaces, with a stand-in for `/primary`.
+Run in CI with keepalived 2.2.8 in two network namespaces of one machine, with a
+stand-in for `/primary` ([what was tested](#what-was-tested)).
 
 keepalived moves an address between the two servers. Put
 [keepalived.conf](../examples/routing/keepalived.conf) on both. On the second
@@ -239,8 +236,30 @@ primary, a stopped primary and a manual promote.
 `test/routing.sh` runs the three files as they are shipped and replaces only
 addresses, ports, paths and the container name.
 
-<!-- routing-ci: summary -->
-The configurations for HAProxy, keepalived and systemd have not been run yet.
+All three passed in CI on Ubuntu 24.04. Each step ran once per runtime, on one
+machine and never between two servers.
+
+| Step | Docker 28.0.4 | Podman 4.9.3 |
+| --- | --- | --- |
+| HAProxy, `switch`: time without an accepted write | 3.2 s | 4.8 s |
+| HAProxy, `switch`: the open session to the old primary is closed after | 3.3 s | 5.3 s |
+| HAProxy, primary stopped, the other one promoted by the script: time without an accepted write | 21.7 s | 21.6 s |
+| HAProxy, two primaries that cannot see each other: new writes accepted in 10 s | 0 of 494 | 0 of 490 |
+
+Logs: [HAProxy with Docker](../test/results/routing-ci-ubuntu-haproxy-docker.log),
+[HAProxy with Podman](../test/results/routing-ci-ubuntu-haproxy-podman.log),
+[keepalived](../test/results/routing-ci-ubuntu-keepalived.log), [systemd](../test/results/routing-ci-ubuntu-systemd.log).
+
+- Most of the time after a `switch` is HAProxy's own: two failed checks, 2 s
+  apart. The switch command took 0.6 and 1.0 s.
+- The promote time says nothing about a real outage. For about 10 s the script
+  only checked that HAProxy refuses, and for another 10 s it waited for the lost
+  link, planned and promoted. A person needs longer.
+- With two primaries, a session that was opened before the promotion still wrote
+  to the old one. It was closed 3 to 5 s after the link came back.
+- keepalived moved the address 3.9 s after the answers changed. For 0.6 s of
+  that no side had it. While the two sides could not reach each other and both
+  answered 200, both had it.
 
 ```sh
 test/routing.sh                  # all three parts, needs Linux

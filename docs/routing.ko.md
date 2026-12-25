@@ -85,9 +85,8 @@ curl -i http://127.0.0.1:8009/primary
 [valkeyduet-serve.service](../examples/routing/valkeyduet-serve.service)를
 `~/.config/systemd/user/`에 복사하고 실제 경로와 주소로 고칩니다.
 
-<!-- routing-ci: systemd -->
-> 아직 실행해 보지 않았습니다. `test/routing.sh systemd`가 이 파일을 검사하고 사용자
-> 세션에서 시작합니다.
+CI에서 systemd 255로 실행했습니다. 노드가 없을 때는 503을, 노드가 올라온 뒤에는 200을
+답했습니다. SIGKILL로 종료시키면 2.3초 뒤에 다시 답했습니다([로그](../test/results/routing-ci-ubuntu-systemd.log)).
 
 ```ini
 [Unit]
@@ -117,10 +116,9 @@ journalctl --user -u valkeyduet-serve     # 응답이 바뀔 때마다 한 줄
 
 파일은 [haproxy.cfg](../examples/routing/haproxy.cfg)에 있습니다.
 
-<!-- routing-ci: haproxy -->
-> 아직 실행해 보지 않았습니다. `test/routing.sh haproxy`가 클라이언트와 노드 두 대 사이에
-> HAProxy를 두고 이 파일을 실행합니다. 고친 파일은 `haproxy -c -f haproxy.cfg`로 검사하고,
-> 사용하기 전에 전환을 연습하세요.
+CI에서 HAProxy 2.8.30을 클라이언트와 노드 두 대 사이에 두고 실행했습니다. 모두 한 서버
+안에서 돌렸습니다([시험한 범위](#시험한-범위)). 고친 파일은 `haproxy -c -f haproxy.cfg`로
+검사하고, 사용하기 전에 전환을 연습하세요.
 
 ```text
 global
@@ -175,9 +173,8 @@ backend valkey_replica
 
 ## keepalived
 
-<!-- routing-ci: keepalived -->
-> 아직 실행해 보지 않았습니다. `test/routing.sh keepalived`가 네트워크 네임스페이스 두 개에서
-> 이 파일을 실행합니다. `/primary`에는 `serve` 대신 시험용 서버가 답합니다.
+CI에서 keepalived 2.2.8을 한 서버의 네트워크 네임스페이스 두 개에서 실행했습니다.
+`/primary`에는 `serve` 대신 시험용 서버가 답했습니다([시험한 범위](#시험한-범위)).
 
 keepalived는 주소 하나를 두 서버 사이에서 옮깁니다. 양쪽에
 [keepalived.conf](../examples/routing/keepalived.conf)를 두고, 두 번째 서버에서는
@@ -237,8 +234,29 @@ vrrp_instance valkey {
 `test/routing.sh`는 저장소에 있는 세 파일을 그대로 실행합니다. 주소, 포트, 경로, 컨테이너
 이름만 바꿉니다.
 
-<!-- routing-ci: summary -->
-HAProxy, keepalived, systemd 설정은 아직 실행하지 않았습니다.
+세 부분 모두 Ubuntu 24.04 CI에서 통과했습니다. 런타임마다 한 번씩 실행했고, 서버 두 대
+사이에서는 시험하지 않았습니다.
+
+| 단계 | Docker 28.0.4 | Podman 4.9.3 |
+| --- | --- | --- |
+| HAProxy, `switch`: 쓰기가 받아들여지지 않은 시간 | 3.2초 | 4.8초 |
+| HAProxy, `switch`: 이전 프라이머리에 열려 있던 세션이 닫히기까지 | 3.3초 | 5.3초 |
+| HAProxy, 프라이머리를 멈추고 스크립트가 다른 노드를 승격: 쓰기가 받아들여지지 않은 시간 | 21.7초 | 21.6초 |
+| HAProxy, 서로 볼 수 없는 프라이머리 둘: 10초 동안 받아들인 새 쓰기 | 494건 중 0건 | 490건 중 0건 |
+
+로그: [HAProxy와 Docker](../test/results/routing-ci-ubuntu-haproxy-docker.log),
+[HAProxy와 Podman](../test/results/routing-ci-ubuntu-haproxy-podman.log),
+[keepalived](../test/results/routing-ci-ubuntu-keepalived.log), [systemd](../test/results/routing-ci-ubuntu-systemd.log).
+
+- `switch` 뒤에 걸리는 시간은 대부분 HAProxy가 2초 간격의 검사에 두 번 실패할 때까지
+  기다리는 시간입니다. 전환 명령은 0.6초와 1.0초가 걸렸습니다.
+- 승격에 걸린 시간은 실제 장애에서 걸리는 시간이 아닙니다. 스크립트는 약 10초 동안
+  HAProxy가 거부하는지만 확인했고, 이어서 약 10초 동안 끊긴 연결을 기다리고 계획을 세워
+  승격했습니다. 사람이 하면 더 오래 걸립니다.
+- 프라이머리가 둘일 때, 승격 전에 열린 세션은 이전 프라이머리에 계속 썼습니다. 이 세션은
+  연결이 복구되고 3~5초 뒤에 닫혔습니다.
+- keepalived는 응답이 바뀌고 3.9초 뒤에 주소를 옮겼고, 그중 0.6초 동안은 어느 쪽에도 주소가
+  없었습니다. 양쪽이 서로 끊긴 채 모두 200을 답하는 동안에는 양쪽이 같은 주소를 가졌습니다.
 
 ```sh
 test/routing.sh                  # 세 부분 모두. Linux가 필요합니다

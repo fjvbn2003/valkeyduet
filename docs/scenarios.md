@@ -693,8 +693,8 @@ port, path and name it replaced.
 - **systemd** checks the unit with `systemd-analyze verify` and starts it in a
   user session, without a node first and then with one.
 
-<!-- routing-ci: scenarios -->
-There is no result of these three parts yet.
+All three passed in CI ([times and limits](routing.md#what-was-tested),
+[logs](../test/results/README.md)).
 
 ### Data in a host directory (`test/hostdir.sh`)
 

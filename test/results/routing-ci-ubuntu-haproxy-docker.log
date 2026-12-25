@@ -1,0 +1,86 @@
+valkeyduet routing: Docker version 28.0.4, build b8034c0, image docker.io/valkey/valkey:9.2, 2026-12-25T13:50:00Z
+# tool: valkeyduet 0.1.0, python 3.12.3, bash 5.2.21(1)-release
+# host: Linux 7.0.0-1018-aws x86_64, Ubuntu 24.04.5 LTS, 4 CPUs, 16464273408 B memory
+# runtime: docker client 28.0.4, engine 28.0.4 linux/amd64, Ubuntu 24.04.5 LTS, kernel 7.0.0-1018-aws, 4 CPUs, 16464273408 B memory
+# other containers running on this runtime when the run started: 0
+== haproxy: the write and the read port through a switch, a stop, a promote and two primaries
+  | HAProxy version 2.8.30-0ubuntu0.24.04.2 2026/10/27 - https://haproxy.org/
+  ok    haproxy -c accepts the file as shipped
+  | Configuration file is valid
+  | replaced: bind 127.0.0.1:57865
+  | replaced: default-server check port 55503 inter 2s downinter 1s fall 2 rise 1 on-marked-down shutdown-sessions
+  | replaced: server valkey1 127.0.0.11:16379
+  | replaced: server valkey2 127.0.0.12:26379
+  | replaced: bind 127.0.0.1:35019
+  | replaced: default-server check port 55503 inter 2s downinter 1s fall 2 rise 1 on-marked-down shutdown-sessions
+  | replaced: server valkey1 127.0.0.11:16379
+  | replaced: server valkey2 127.0.0.12:26379
+# image: docker.io/valkey/valkey:9.2, id sha256:db4e1e0e74d8dbcef825fc123f4e80f998f5cd7e8e3f3273642ee2b2aeb671b7, linux/amd64, digest valkey/valkey@sha256:4f4df4329a2987d49cc51196136f523cbba2f8bd331cca23a7d85ca058e2d28d
+# server: A Valkey 9.2.2, B Valkey 9.2.2, build 8beffab66b468358, as the container sees its system: Linux 7.0.0-1018-aws x86_64
+  ok    /primary: A is offered for writes (after 106 ms)
+  ok    /replica: B is offered for reads (after 1 ms)
+  ok    haproxy -c accepts the file with the addresses of this test
+  ok    HAProxy started: new writes go to A (after 503 ms)
+  ok    HAProxy started: new reads go to B (after 0 ms)
+  -- planned switch, A to B
+  the command took 604 ms
+  ok    /primary: B is offered for writes (after 1 ms)
+  ok    /replica: A is offered for reads (after 1 ms)
+  ok    new writes go to B (after 2614 ms)
+  ok    new reads go to A (after 0 ms)
+  ok    switch, counted from the start of the command: last write accepted by a at +194 ms, first by b at +3347 ms, gap 3153 ms; new connections in between: a:READONLY 17 times, closed 123 times
+  ok    the session that was open to A is closed (3329 ms after the start of the command)
+  | that session: open a
+  | that session: write OK
+  | that session: write -READONLY
+  | that session: closed
+  -- the primary B is stopped, then A is promoted by hand
+  the stop took 599 ms
+  ok    /primary: no server is offered for writes (after 257 ms)
+  ok    /replica: no server is offered for reads either, the link of A is down (after 1 ms)
+  ok    new writes find no server (after 3154 ms)
+  ok    new reads find no server (after 0 ms)
+  ok    the session that was open to B is closed (482 ms after the start of the command)
+  wait for the lost link, plan and promote took 9464 ms
+  ok    /primary: A is offered for writes (after 1174 ms)
+  ok    new writes go to A (after 755 ms)
+  ok    stop and promote, counted from the start of the command: last write accepted by b at +61 ms, first by a at +21715 ms, gap 21654 ms; new connections in between: closed 894 times, timeout 3 times
+  -- B comes back as a replica
+  ok    /replica: B is offered for reads (after 1 ms)
+  ok    new writes stay on A (after 0 ms)
+  ok    new reads go to B (after 0 ms)
+  -- the link is cut and B is promoted while A still runs: two primaries that cannot see each other
+  ok    clients still reach A without the link
+  ok    /primary: both say 200 (after 1478 ms)
+  ok    HAProxy refuses new writes (after 253 ms)
+  ok    10 s of new writes: 0 accepted of 494 (closed 494 times)
+  ok    the documented limit, a session opened to A before the promotion still writes there
+  -- the link is back, then A gives up its data
+  ok    /primary: they see each other and both say 503 (after 2500 ms)
+  ok    HAProxy has no server for new writes (after 2768 ms)
+  ok    the session that was open to A is closed (5383 ms after the start of the command)
+  ok    /primary: B is offered for writes (after 564 ms)
+  ok    back to normal: new writes go to B (after 302 ms)
+  ok    back to normal: new reads go to A (after 0 ms)
+  ok    verify says IDENTICAL
+  | haproxy: [WARNING]  (5625) : Server valkey_primary/valkey2 is DOWN, reason: Layer7 wrong status, code: 503, info: "Service Unavailable", check duration: 0ms. 1 active and 0 backup servers left. 0 sessions active, 0 requeued, 0 remaining in queue.
+  | haproxy: [WARNING]  (5625) : Server valkey_replica/valkey1 is DOWN, reason: Layer7 wrong status, code: 503, info: "Service Unavailable", check duration: 0ms. 1 active and 0 backup servers left. 0 sessions active, 0 requeued, 0 remaining in queue.
+  | haproxy: [WARNING]  (5625) : Server valkey_primary/valkey2 is UP, reason: Layer7 check passed, code: 200, check duration: 0ms. 2 active and 0 backup servers online. 0 sessions requeued, 0 total in queue.
+  | haproxy: [WARNING]  (5625) : Server valkey_replica/valkey1 is UP, reason: Layer7 check passed, code: 200, check duration: 0ms. 2 active and 0 backup servers online. 0 sessions requeued, 0 total in queue.
+  | haproxy: [WARNING]  (5625) : Server valkey_replica/valkey2 is DOWN, reason: Layer7 wrong status, code: 503, info: "Service Unavailable", check duration: 0ms. 1 active and 0 backup servers left. 0 sessions active, 0 requeued, 0 remaining in queue.
+  | haproxy: [WARNING]  (5625) : Server valkey_primary/valkey1 is DOWN, reason: Layer7 wrong status, code: 503, info: "Service Unavailable", check duration: 0ms. 1 active and 0 backup servers left. 1 sessions active, 0 requeued, 0 remaining in queue.
+  | haproxy: [WARNING]  (5625) : Server valkey_primary/valkey2 is DOWN, reason: Layer7 wrong status, code: 503, info: "Service Unavailable", check duration: 0ms. 0 active and 0 backup servers left. 0 sessions active, 0 requeued, 0 remaining in queue.
+  | haproxy: [ALERT]    (5625) : backend 'valkey_primary' has no server available!
+  | haproxy: [WARNING]  (5625) : Server valkey_replica/valkey1 is DOWN, reason: Layer7 wrong status, code: 503, info: "Service Unavailable", check duration: 0ms. 0 active and 0 backup servers left. 0 sessions active, 0 requeued, 0 remaining in queue.
+  | haproxy: [ALERT]    (5625) : backend 'valkey_replica' has no server available!
+  | haproxy: [WARNING]  (5625) : Server valkey_primary/valkey1 is UP, reason: Layer7 check passed, code: 200, check duration: 0ms. 1 active and 0 backup servers online. 0 sessions requeued, 0 total in queue.
+  | haproxy: [WARNING]  (5625) : Server valkey_replica/valkey2 is UP, reason: Layer7 check passed, code: 200, check duration: 0ms. 1 active and 0 backup servers online. 0 sessions requeued, 0 total in queue.
+  | haproxy: [WARNING]  (5625) : Server valkey_replica/valkey2 is DOWN, reason: Layer7 wrong status, code: 503, info: "Service Unavailable", check duration: 0ms. 0 active and 0 backup servers left. 0 sessions active, 0 requeued, 0 remaining in queue.
+  | haproxy: [ALERT]    (5625) : backend 'valkey_replica' has no server available!
+  | haproxy: [WARNING]  (5625) : Server valkey_primary/valkey2 is UP, reason: Layer7 check passed, code: 200, check duration: 0ms. 2 active and 0 backup servers online. 0 sessions requeued, 0 total in queue.
+  | haproxy: [WARNING]  (5625) : Server valkey_primary/valkey2 is DOWN, reason: Layer7 wrong status, code: 503, info: "Service Unavailable", check duration: 0ms. 1 active and 0 backup servers left. 0 sessions active, 0 requeued, 0 remaining in queue.
+  | haproxy: [WARNING]  (5625) : Server valkey_primary/valkey1 is DOWN, reason: Layer7 wrong status, code: 503, info: "Service Unavailable", check duration: 0ms. 0 active and 0 backup servers left. 1 sessions active, 0 requeued, 0 remaining in queue.
+  | haproxy: [ALERT]    (5625) : backend 'valkey_primary' has no server available!
+  | haproxy: [WARNING]  (5625) : Server valkey_primary/valkey2 is UP, reason: Layer7 check passed, code: 200, check duration: 0ms. 1 active and 0 backup servers online. 0 sessions requeued, 0 total in queue.
+  | haproxy: [WARNING]  (5625) : Server valkey_replica/valkey1 is UP, reason: Layer7 check passed, code: 200, check duration: 0ms. 1 active and 0 backup servers online. 0 sessions requeued, 0 total in queue.
+== result: 35 ok, 0 failed, parts skipped: none (114 s)
