@@ -1,0 +1,40 @@
+Test run vd-38530f3a25fd322016b833a4
+valkeyduet scenarios: Docker version 29.7.2, build a7dcaa6, image valkey/valkey:9.2.2, 2026-12-25T14:05:04Z
+# tool: valkeyduet 0.1.0, python 3.9.6, bash 3.2.57(1)-release
+# host: Darwin 25.5.0 arm64, macOS 26.5.2, 10 CPUs, 68719476736 B memory
+# runtime: docker client 29.7.2, engine 29.7.2 linux/arm64, Docker Desktop, kernel 7.0.12-linuxkit, 10 CPUs, 8319504384 B memory
+# other containers running on this runtime when the run started: 57
+two nodes started in 13489 ms
+# image: valkey/valkey:9.2.2, id sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91, linux/arm64, digest valkey/valkey@sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91
+# server: A Valkey 9.2.2, B Valkey 9.2.2, build 7e63fd2e387ca13, as the container sees its system: Linux 7.0.12-linuxkit aarch64
+== t15 serve: the HTTP role checks through a lost probe, a switch, refused writes, a stop and a promote
+  ok    one lost probe of the primary, 3 times: /primary was not 200 for less than 1 s each time (gaps:ms 1:121 1:102 1:103)
+  ok    A answers as the primary and B as the replica, 193 ms after the start of serve
+  | {"health": {"ready": true, "reasons": []}, "lag_bytes": 0, "nodes": {"local": {"age_seconds": 0.3, "role": "primary", "up": true}, "peer": {"age_seconds": 0.3, "role": "replica", "up": true}}, "primary": {"ready": true, "reasons": []}, "replica": {"ready": false, "reasons": ["not_replica"]}, "schema": 1, "tool": "valkeyduet"}
+  ok    /state holds no run ID, replication ID, address or secret
+  ok    serve wrote nothing
+  ok    switch: the answers followed the roles within 174 ms after the command returned
+  ok    the primary refuses writes (failed snapshot): /primary is 503 after 114 ms
+  ok    a successful snapshot opens it again after 339 ms
+  ok    a primary that hangs: /primary is 503 after 177 ms
+  ok    20 s with a peer that hangs left 2 valkey-cli processes on the other node
+  ok    it is back 457 ms after it continued
+  ok    the primary is stopped: no node is offered for writes (5 ms after the stop returned)
+  ok    manual promote: A is offered for writes 186 ms after the command returned
+  | A: serving the role of container vd-38530f3a25fd322016b833a4-a on 127.0.0.1 port 53544
+  | A: primary: no (local_unavailable)  replica: no (local_unavailable)  health: no (local_unavailable)
+  | A: primary: yes  replica: no (not_replica)  health: yes
+  | A: primary: no (not_primary)  replica: no (lag_unknown no_primary)  health: no (no_primary)
+  | A: primary: no (not_primary)  replica: yes  health: yes
+  | A: primary: no (not_primary)  replica: yes  health: no (persistence_error)
+  | A: primary: no (not_primary)  replica: yes  health: yes
+  | A: primary: no (not_primary)  replica: no (lag_unknown)  health: no (peer_unavailable)
+  | A: primary: no (not_primary)  replica: no (lag_unknown link_down)  health: no (peer_unavailable)
+  | A: primary: no (not_primary)  replica: no (lag_unknown link_down)  health: no (link_down)
+  | A: primary: no (not_primary)  replica: yes  health: yes
+  | A: primary: no (not_primary)  replica: no (lag_unknown)  health: no (peer_unavailable)
+  | A: primary: no (not_primary)  replica: no (lag_unknown link_down)  health: no (peer_unavailable)
+  | A: primary: yes  replica: no (not_replica)  health: no (peer_unavailable)
+  ok    serve ends with status 0 on SIGTERM
+  ok    serve ends with status 0 on SIGTERM
+== result: 14 ok, 0 failed (84 s)

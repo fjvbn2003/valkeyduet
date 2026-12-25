@@ -119,6 +119,24 @@ while True:
     if time.monotonic() - t0 > float(sys.argv[1]):
         print("got", got); sys.exit(1)
     time.sleep(0.05)' "$@"; }
+# http_gap SECONDS PORT/PATH: ask every 50 ms; prints how often 200 was interrupted and the longest time without it in ms
+http_gap() { python3 -c 'import sys, time, urllib.request
+def up():
+    try:
+        return urllib.request.urlopen("http://127.0.0.1:" + sys.argv[2], timeout=3).getcode() == 200
+    except OSError:
+        return False
+end, was, gaps = time.monotonic() + float(sys.argv[1]), True, []
+while time.monotonic() < end:
+    now, good = time.monotonic(), up()
+    if was and not good:
+        since = now
+        gaps.append(0)
+    if not (was and good):
+        gaps[-1] = now - since
+    was = good
+    time.sleep(0.05)
+print(len(gaps), int(max(gaps or [0]) * 1000))' "$@"; }
 http_body() { python3 -c 'import sys, urllib.request
 print(urllib.request.urlopen("http://127.0.0.1:%s/%s" % tuple(sys.argv[1:]), timeout=3).read().decode())' "$@"; }
 

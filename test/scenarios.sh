@@ -626,9 +626,31 @@ t13() { echo "== t13 conflicting configuration and a damaged AOF tail"
 deny_disk() { $CT exec -u 0 "$RIG-$1" sh -c 'chown root /data && chmod 555 /data'; }
 allow_disk() { $CT exec -u 0 "$RIG-$1" sh -c 'chown valkey /data && chmod 755 /data'; }
 
-t15() { echo "== t15 serve: the HTTP role checks through a switch, refused writes, a stop and a promote"
-  local pa pb t out n pid rc
+# lose_probe NODE: kill the next valkey-cli with which serve asks NODE about itself
+lose_probe() {
+  $CT exec -i "$RIG-$1" timeout 30 bash -s <<'SH'
+while :; do
+  for p in /proc/[0-9]*; do
+    { IFS= read -r -d '' a && IFS= read -r -d '' b && IFS= read -r -d '' c && IFS= read -r -d '' d && IFS= read -r -d '' e; } 2>/dev/null < "$p/cmdline" || continue
+    [ "$a $e" = "valkey-cli 127.0.0.1" ] && kill -9 "${p#/proc/}" 2>/dev/null && exit 0
+  done 2>/dev/null
+done
+SH
+}
+
+t15() { echo "== t15 serve: the HTTP role checks through a lost probe, a switch, refused writes, a stop and a promote"
+  local pa pb t out n pid rc lost=
   fresh || return
+  # With the default interval. A balancer that asks every 2 s must not see one lost probe twice in a row.
+  pa=$(free_port); $V serve --name "$RIG-a" --listen "127.0.0.1:$pa" > "$WORK/serve-a.log" 2>&1 & SERVERS="$!"
+  t=$(http_until 15 $pa/primary=200) || bad "serve with its defaults: $t"
+  for _ in 1 2 3; do
+    http_gap 4 $pa/primary > "$WORK/gap" & pid=$!
+    lose_probe a || bad "no probe was killed"; wait $pid; lost="$lost $(tr ' ' : < "$WORK/gap")"
+  done
+  n=$(tr ' ' '\n' <<< "$lost" | awk -F: 'NF == 2 && $1 <= 1 && $2 < 1000 {n++} END {print n + 0}')
+  [ "$n" = 3 ] && ok "one lost probe of the primary, 3 times: /primary was not 200 for less than 1 s each time (gaps:ms$lost)" || bad "one lost probe (gaps:ms):$lost"
+  serve_stop
   pa=$(free_port); pb=$(free_port)
   $V serve --name "$RIG-a" --listen "127.0.0.1:$pa" --interval 0.5 --stale-after 3 --max-lag-bytes 1048576 > "$WORK/serve-a.log" 2>&1 & SERVERS="$!"
   $V serve --name "$RIG-b" --listen "127.0.0.1:$pb" --interval 0.5 --stale-after 3 --max-lag-bytes 1048576 > "$WORK/serve-b.log" 2>&1 & SERVERS="$SERVERS $!"

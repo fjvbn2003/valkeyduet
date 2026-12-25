@@ -105,6 +105,14 @@ While the version is 0.x, any release may change commands, options or output.
 
 ### Fixed
 
+- `serve` answered 503 on `/primary` for a whole `--interval` after one lost
+  probe of a healthy primary, 2 s by default. That can be two failed checks in
+  a row in the HAProxy example, which closes every session. A lost probe is now
+  repeated once, at once. A node that is down still turns 503 with the first
+  lost probe.
+- `serve` refuses a `--stale-after` below twice `--interval`, or less than 1 s
+  above it. Just above `--interval`, a healthy node turned `local_stale` in every
+  interval.
 - `rejoin --yes` lost writes that the old primary acknowledged after its
   safety snapshot, and still reported success. Writes on the node are now held
   from before the snapshot until it follows the peer. Clients that still reach

@@ -277,8 +277,10 @@ as the scenario does.
 - Both threads wait for the same ticks of the monotonic clock, so the two
   offsets behind the lag are read close in time.
 - One failed probe of this node is enough for 503. The balancer decides how many
-  failures it wants (`fall`). For the peer it is the other way round: once seen
-  as a primary, it counts as one until that answer is stale.
+  failures it wants (`fall`). The lost probe is repeated at once, so that a client
+  that died does not leave a healthy node at 503 for a whole interval. The 503
+  stands until the new answer is in. For the peer it is the other way round: once
+  seen as a primary, it counts as one until that answer is stale.
 - Two nodes cannot settle who is right when they lose each other. `serve` says
   what this node knows and leaves the decision to the person who promotes.
 

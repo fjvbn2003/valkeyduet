@@ -322,6 +322,54 @@ class Poller(unittest.TestCase):
         time.sleep(0.6)
         self.assertEqual(watch.state()["primary"]["reasons"], ["local_stale"])
 
+    def order_of_probes(self, *replies):
+        """Poll this node once per item of REPLIES: P for each probe and w for each wait until the next interval."""
+        order, left = [], list(replies)
+
+        def check(args, side):
+            order.append("P")
+            return left.pop(0)
+        watch = tool["RoleWatch"](argparse.Namespace(name="n", interval=1, stale_after=3, max_lag_bytes=None))
+        watch.stop = mock.Mock(is_set=lambda: not left, wait=lambda seconds: order.append("w"))
+        with mock.patch.dict(GLOBALS, check_facts=check, say=self.say):
+            watch.poll("local")
+        return "".join(order)
+
+    def test_a_lost_probe_is_repeated_at_once_and_only_once(self):
+        up = node("primary", "a")
+        self.assertEqual(self.order_of_probes(up, None, up, up), "PwPPwPw")
+        # While a node is down it is asked once per interval. After an answer the next loss is repeated again.
+        self.assertEqual(self.order_of_probes(up, None, None, None, None, up, None, up), "PwPPwPwPwPwPPw")
+
+    def test_a_probe_that_is_lost_in_its_write_check_is_repeated_too(self):
+        up, cut = node("primary", "a"), node("primary", "a", write_error="TIMEOUT")
+        self.assertEqual(self.order_of_probes(up, cut, up, cut, cut, cut, up), "PwPPwPPwPwPw")
+        self.assertEqual(self.order_of_probes(up, None, cut, up), "PwPPwPw")
+        # A primary that says why it refuses writes has answered.
+        self.assertEqual(self.order_of_probes(up, *[node("primary", "a", write_error="MISCONF")] * 2), "PwPwPw")
+
+    def test_no_old_answer_is_given_while_a_lost_probe_is_repeated(self):
+        repeated, release, calls = threading.Event(), threading.Event(), []
+
+        def check(args, side):
+            if side == "peer":
+                return None
+            calls.append(1)
+            if len(calls) == 1:
+                return node("primary", "a")
+            if len(calls) == 2:
+                return None
+            repeated.set()
+            release.wait(3)
+            return node("replica", "a")     # the role changed meanwhile
+        watch = self.watch(check)
+        self.addCleanup(release.set)
+        self.assertTrue(repeated.wait(3))
+        self.assertEqual(watch.state()["primary"]["reasons"], ["local_unavailable"])
+        release.set()
+        time.sleep(0.2)
+        self.assertEqual(watch.state()["primary"]["reasons"], ["not_primary"])
+
     def test_a_broken_probe_or_log_is_no_answer_and_polling_goes_on(self):
         replies = [KeyError("bug"), node("primary", "a")]
 
@@ -365,9 +413,21 @@ class CommandLine(unittest.TestCase):
 
     def test_refuses_limits_that_make_no_sense(self):
         for options in (("--interval", "0"), ("--interval", "nan"), ("--stale-after", "2"), ("--stale-after", "inf"),
-                        ("--interval", "5", "--stale-after", "4"), ("--max-lag-bytes", "-1"), ("--listen", "::1:80")):
+                        ("--interval", "5", "--stale-after", "4"), ("--max-lag-bytes", "-1"), ("--listen", "::1:80"),
+                        ("--stale-after", "3.9"), ("--interval", "5", "--stale-after", "9"),
+                        ("--interval", "0.2", "--stale-after", "1.1")):
             p = self.run_cli(*options, env={"PATH": ""})
             self.assertEqual(p.returncode, 2, p.stderr)
+
+    def test_accepts_the_smallest_limits(self):
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            s.listen(1)
+            for options in (("--stale-after", "4"), ("--interval", "0.2", "--stale-after", "1.2"),
+                            ("--interval", "0.64", "--stale-after", "1.64")):
+                # The used port ends it, after the options were accepted.
+                p = self.run_cli("--listen", "127.0.0.1:%d" % s.getsockname()[1], *options, env={"PATH": ""})
+                self.assertIn(b"cannot listen", p.stderr)
 
     def test_a_used_port_is_an_error(self):
         with socket.socket() as s:

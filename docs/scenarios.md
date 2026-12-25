@@ -659,13 +659,19 @@ and read the original value on the replica. Neither copy may change.
 ### t15 to t17 Routing, refused writes, and a rejoin under load
 
 These came after the two release runs above. The numbers are from
-[one run on the arm64 host](../test/results/routing-arm64-docker.log).
+[one run on the arm64 host](../test/results/routing-arm64-docker.log). The lost
+probe in t15 is newer and has [its own run](../test/results/lost-probe-arm64-docker.log).
 
 - **t15** asks two `valkeyduet serve` processes (`--interval 0.5`) for the role
   of each node through a `switch`, a primary that refuses writes, a frozen
   primary, a stopped primary and a manual promote. After the promote command
   returned, the new primary answered 200 within 112 ms. After 20 s with a peer
   that did not answer, 2 `valkey-cli` processes ran on the other node.
+  Before that, a `serve` with the default interval of 2 s has the `valkey-cli` of
+  one probe killed, three times. `/primary` was away from 200 for 121, 102 and
+  103 ms. The same check against
+  [the version before](../test/results/lost-probe-before-arm64-docker.log) fails
+  with 2097, 2123 and 2057 ms.
 - **t16** makes `/data` unwritable and runs a snapshot, so that Valkey refuses
   every write with `MISCONF`. `check` and `status` must say so on both nodes.
   The same with `maxmemory`.

@@ -843,6 +843,7 @@ class RoleWatch:
                     pass
 
     def poll(self, side):
+        lost = False
         while not self.stop.is_set():
             began = time.monotonic()
             try:
@@ -851,6 +852,12 @@ class RoleWatch:
                 f = None
             self.record(side, f, began)
             self.announce()
+            # A client that died can also show up as a write check without an answer.
+            no_answer = not f or f["write_error"] == "TIMEOUT"
+            if no_answer and not lost:
+                lost = True         # ask again at once, so that one lost probe does not close a node for an interval
+                continue
+            lost = no_answer
             # Both threads wait for the same ticks, so the two offsets are read close in time.
             self.stop.wait(self.args.interval - time.monotonic() % self.args.interval)
 
@@ -2305,7 +2312,8 @@ def main():
                    help="address to answer on, IPv6 in brackets (default 127.0.0.1:8009). There is no login")
     p.add_argument("--interval", type=float, default=2, metavar="S", help="seconds between probes (default 2)")
     p.add_argument("--stale-after", type=float, default=10, metavar="S",
-                   help="treat a node as unknown when its last answer is older than this, seconds (default 10)")
+                   help="treat a node as unknown when its last answer is older than this, seconds (default 10). At "
+                        "least twice --interval, and at least 1 above it")
     p.add_argument("--max-lag-bytes", type=check_limit, default=None, metavar="N",
                    help="/replica and /health fail above this replication offset gap, bytes (no limit by default)")
     p.set_defaults(fn=cmd_serve)
@@ -2396,8 +2404,10 @@ def main():
         ap.error("check: --timeout must be between 1 and 999 seconds")
     if args.cmd == "serve" and not 0.2 <= args.interval <= 60:
         ap.error("serve: --interval must be between 0.2 and 60 seconds")
-    if args.cmd == "serve" and not args.interval < args.stale_after <= 300:
-        ap.error("serve: --stale-after must be above --interval and at most 300 seconds")
+    # An answer keeps getting older until the next probe has ended. Without room for that a healthy node would go stale.
+    # Rounded, because 0.64 + 1 is more than 1.64 in floating point.
+    if args.cmd == "serve" and not round(args.interval + max(args.interval, 1), 6) <= args.stale_after <= 300:
+        ap.error("serve: --stale-after must be at least twice --interval, at least 1 second above it, and at most 300 seconds")
     if not args.cmd:
         ap.print_help()
         return 2

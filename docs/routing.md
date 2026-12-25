@@ -53,7 +53,7 @@ A 503 names its reasons in the body and in `/state`.
 | Reason | Meaning |
 | --- | --- |
 | `not_primary`, `not_replica` | The node has the other role. |
-| `local_unavailable` | The last probe of this node failed. |
+| `local_unavailable` | The last probe of this node failed. A lost probe is repeated once, at once. |
 | `local_stale` | No probe finished within `--stale-after`. |
 | `split_brain` | Both nodes are primaries and see each other. Both answer 503. [Choose one](recovery.md). |
 | `writes_blocked` | Valkey refuses writes (failed save, `maxmemory`, missing replica) or holds them (`CLIENT PAUSE`). |
@@ -76,11 +76,21 @@ connection, such as `valkeyduet cli`.
 | --- | --- | --- |
 | `--listen HOST:PORT` | `127.0.0.1:8009` | |
 | `--interval S` | 2 | Seconds between probes of each node. |
-| `--stale-after S` | 10 | An older answer counts as none. Measured on the monotonic clock. |
+| `--stale-after S` | 10 | An older answer counts as none. At least twice `--interval` and at least 1 s above it, at most 300. Measured on the monotonic clock. |
 | `--max-lag-bytes N` | no limit | For `/replica` and `/health`. |
 
 One probe is one `valkey-cli` in the container. Requests read the last result
 and never start a probe. A probe that hangs is ended inside the container too.
+
+A probe can be lost while the node is fine, for example when its client is
+killed. The node then answers 503 only until the repeated probe has ended, and
+200 again only on that new answer. A node that is down gets its 503 from the
+first lost probe. If the repeated probe is lost too, the next one waits for the
+next interval.
+
+An answer keeps getting older until the next probe has ended. Raise
+`--stale-after` where one probe takes longer than `--interval`, or a healthy
+node answers `local_stale` now and then.
 
 ## As a systemd user unit
 
@@ -162,6 +172,8 @@ backend valkey_replica
 - Bind it where the applications run, or on an address only they can reach.
 - `on-marked-down shutdown-sessions` closes the sessions to the old primary. A
   client whose write was under way has to treat it as unknown and check.
+- Keep `fall 2` or more. One lost probe of a healthy primary is a short 503, and
+  with `fall 1` that is enough to close all sessions.
 - Do not mark a server as `backup`. HAProxy would then count one server when both
   say "primary", and the `reject` line would not work.
 - The `reject` line stops new connections only. With two primaries both servers
@@ -231,6 +243,11 @@ vrrp_instance valkey {
 against two real nodes. The answers followed a switch, refused writes, a frozen
 primary, a stopped primary and a manual promote.
 [The log of one run](../test/results/routing-arm64-docker.log) has the times.
+A second `serve` with the default interval lost one probe of the primary, three
+times. `/primary` was away from 200 for 102 to 121 ms, asked every 50 ms, in
+[a later run](../test/results/lost-probe-arm64-docker.log) on one arm64 machine.
+Before the probe was repeated it was
+[2057 to 2123 ms](../test/results/lost-probe-before-arm64-docker.log).
 `test/test_serve.py` covers every reason above without a container.
 
 `test/routing.sh` runs the three files as they are shipped and replaces only
