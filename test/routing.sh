@@ -258,8 +258,9 @@ part_haproxy() {
   answers "/primary: B is offered for writes" /primary b
   ends "back to normal: new writes go to B" write b
   ends "back to normal: new reads go to A" read a
+  # The clients overwrite one key all the time. The two nodes are not read at the same instant, so stop them first.
+  touch "$WORK/clients.log.stop"; sleep 2
   check "verify says IDENTICAL" Va verify --wait 30
-  touch "$WORK/clients.log.stop"
   if [ "$FAIL" = "$before" ]; then show "$WORK/haproxy.log" haproxy; else haproxy_logs; fi
   serve_stop
   # shellcheck disable=SC2086

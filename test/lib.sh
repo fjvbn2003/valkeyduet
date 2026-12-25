@@ -231,7 +231,11 @@ image_header() {
 PASS=0; FAIL=0
 ok() { PASS=$((PASS+1)); echo "  ok    $*"; }
 bad() { FAIL=$((FAIL+1)); echo "  FAIL  $*"; }
-check() { local d=$1; shift; if "$@" >/dev/null 2>&1; then ok "$d"; else bad "$d"; fi; }
+# check TEXT COMMAND...: the command has to succeed. If it fails, the end of its output is shown.
+check() {
+  local d=$1; shift
+  if "$@" > "$WORK/check.out" 2>&1; then ok "$d"; else bad "$d"; tail -n 8 "$WORK/check.out" | sed 's/^/  | /'; fi
+}
 
 # An early return or a scenario with no checks must not silently pass.
 run_scenario() {
