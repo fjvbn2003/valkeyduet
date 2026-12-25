@@ -20,7 +20,8 @@ general knowledge.
 ```
 
 One container per server, nothing else: no Sentinel, no proxy, no agent, no
-third node. One TCP port crosses the link.
+third node. One TCP port crosses the link. The optional
+[witness](witness.md) adds an agent per server and a third machine.
 
 The `valkeyduet` command runs on a node. It reaches the local server and the
 peer through `valkey-cli` inside its own container: the local server as the
@@ -345,7 +346,7 @@ from the two release runs listed there.
 
 ## What valkeyduet does not do
 
-- No automatic failover, no fencing, no virtual IP. `serve` tells a load
+- No automatic failover without the optional [witness](witness.md), no fencing, no virtual IP. `serve` tells a load
   balancer the roles; it does not move clients itself.
 - No TLS between the nodes (see SECURITY.md).
 - No repair of single keys. `verify` reports; a replica is rebuilt by copying.

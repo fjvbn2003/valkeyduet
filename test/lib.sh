@@ -13,11 +13,13 @@ CT=$VALKEYDUET_RUNTIME
 IMG=${VALKEYDUET_IMAGE:-docker.io/valkey/valkey:9.2}
 PA=${VALKEYDUET_TEST_PORT_A:-16379}
 PB=${VALKEYDUET_TEST_PORT_B:-26379}
-LINK_SUBNET=10.94.0.0/24
+# Three octets of a /24 for the link network. Set another one to run two suites at a time.
+LINK_NET=${VALKEYDUET_TEST_NET:-10.94.0}
+LINK_SUBNET=$LINK_NET.0/24
 # more options for `network create` of the link network
 LINK_OPTS=''
-IP_A=10.94.0.11
-IP_B=10.94.0.12
+IP_A=$LINK_NET.11
+IP_B=$LINK_NET.12
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 # A fresh name and a private child directory are allocated even if KEEP=1.
 WORK=$(python3 "$ROOT/test/sandbox.py" new "$CT" "$$") || exit 2
@@ -229,7 +231,11 @@ image_header() {
 PASS=0; FAIL=0
 ok() { PASS=$((PASS+1)); echo "  ok    $*"; }
 bad() { FAIL=$((FAIL+1)); echo "  FAIL  $*"; }
-check() { local d=$1; shift; if "$@" >/dev/null 2>&1; then ok "$d"; else bad "$d"; fi; }
+# check TEXT COMMAND...: the command has to succeed. If it fails, the end of its output is shown.
+check() {
+  local d=$1; shift
+  if "$@" > "$WORK/check.out" 2>&1; then ok "$d"; else bad "$d"; tail -n 8 "$WORK/check.out" | sed 's/^/  | /'; fi
+}
 
 # An early return or a scenario with no checks must not silently pass.
 run_scenario() {

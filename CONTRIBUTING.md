@@ -34,7 +34,8 @@ unexpected outcome in the test notes. Remove host details and secrets.
 
 Use a disposable account and host with Python 3.9+, Make and a local
 container engine. Keep production data and credentials off the host.
-Run one suite at a time because the ports and subnets are shared.
+Run one suite at a time because the ports and subnets are shared, or give each
+its own `VALKEYDUET_TEST_NET`, `VALKEYDUET_TEST_PORT_A` and `VALKEYDUET_TEST_PORT_B`.
 
 ```sh
 test/scenarios.sh t01
@@ -65,7 +66,10 @@ left after an abrupt stop before cleaning up.
 ## Safety and review
 
 Keep exactly two service endpoints. A third host may observe a test.
-A failed probe must never promote, replace, redirect or delete a writer.
+In `bin/valkeyduet` a failed probe must never promote, replace, redirect or
+delete a writer. Automatic changes belong in `bin/duetwitness`, and only after
+the witness has recorded them. A change to its protocol needs the same change in
+`test/witness_model.py`, and a run of `test/witness-faults.py`.
 Show both refused and successful operations when changing recovery behavior.
 Cover a retry after interruption and preserve both originals on uncertainty.
 Redact identifiers, secrets, local paths and private network details from
@@ -90,10 +94,11 @@ Include the output of `valkeyduet version` from both nodes.
   VALKEYDUET_RUNTIME=docker make test T=t02        # Docker, one scenario
   test/hostdir.sh                                  # data in a host directory
   test/routing.sh                                  # HAProxy, keepalived and systemd examples
+  make witness                                     # after a change to bin/duetwitness
   ```
 
   They start two Valkey containers and three local networks.
-  `t15` also starts two `valkeyduet serve` processes on free loopback ports.
+  `t15` also starts `valkeyduet serve` on free loopback ports, at most two at a time.
   `test/routing.sh` skips the parts whose programs are missing and then ends
   with status 77. Its keepalived part uses `sudo` for two network namespaces.
   The scenarios took 13 to 15 minutes on the two hosts in

@@ -5,8 +5,8 @@
 **Move writes between two Valkey servers on your terms.** Use a planned
 `switch` for maintenance, inspect the risk before a manual `promote`,
 and compare the keys at risk before the old primary rejoins.
-One primary and one replica run on Podman or Docker. There is no Sentinel,
-third voter or automatic failover.
+One primary and one replica run on Podman or Docker. By default there is no
+Sentinel, third voter or automatic failover.
 
 [128 successful SETs, only 64 keys on B](https://fjvbn2003.github.io/duet-lab/cases/valkeyduet.html). We cut replication and stopped A. Keep B read-only if you cannot isolate A. A recent heartbeat cannot tell you how many writes survived. [Replay the outage](https://fjvbn2003.github.io/duet-lab/?engine=valkey).
 
@@ -35,7 +35,7 @@ The replica still had the old value. Keep B read-only until an operator has isol
 
 > **Read this first.**
 >
-> - **There is no automatic failover.** When the primary dies, writes stop
+> - **There is no automatic failover by default.** When the primary dies, writes stop
 >   until a person confirms [manual recovery](docs/recovery.md) on the replica. Two nodes cannot
 >   tell a dead peer from a cut link, and a replica that promotes itself on a
 >   cut link gives you two primaries.
@@ -63,7 +63,9 @@ The replica still had the old value. Keep B read-only until an operator has isol
 >   [`valkeyduet serve`](docs/routing.md) which node is the primary. Routing is
 >   not fencing: isolate the old primary before a promote all the same.
 >
-> If you need failover without a person, use three machines.
+> If you need failover without a person, use three machines. The third one can be
+> small and hold no data: see [automatic failover with a witness](docs/witness.md),
+> which is optional and experimental.
 
 valkeyduet is one Python file (standard library only) that
 
@@ -283,6 +285,9 @@ default `valkeyduet`). Only `switch` changes anything on the other node.
 | `bundle [--out FILE]` | Saves the Valkey image to a tar file and writes `FILE.sha256` next to it. Does not pull: the image must be on the machine. |
 | `load FILE` | Checks FILE against `FILE.sha256` and refuses it if they differ. Then loads it, prints the image's id and platform, and warns if the image is for another processor type than this host's. |
 | `version` | The versions of valkeyduet, Python and the runtime; the image of this node's container with its id, platform and the digests the runtime lists for it; the Valkey server version. Without a container it describes the image `up` would use. |
+
+`bin/duetwitness` is a separate command for the optional third machine. It has its
+own [guide](docs/witness.md), and nothing above needs it.
 
 `up` and `quadlet` also take `--data` (named volume or host directory),
 `--publish` (default `127.0.0.1:6379:6379`), `--network`, `--image`, `--conf`,
@@ -571,7 +576,9 @@ tests; compare image ids, not digests, between a pulled and a loaded image.)
 
 ## Known limitations
 
-- **No automatic failover, no fencing.** Everything in "Read this first".
+- **No automatic failover by default, no fencing.** Everything in "Read this
+  first". The optional [witness](docs/witness.md) is experimental and has only been
+  run with all parts on one machine.
   Clients follow the primary only through [a load balancer](docs/routing.md) or
   by trying both addresses. The HAProxy and keepalived examples ran in CI on one
   machine, not between two servers.
@@ -607,6 +614,7 @@ make lint                   # syntax of the tool and the scripts; shellcheck if 
 make test                   # all scenarios; 13 to 15 minutes on the two test hosts
 make test T="t01 t02"       # some of them
 make routing                # the HAProxy, keepalived and systemd examples; needs those programs and Linux
+make witness                # automatic failover with a witness; test/witness.sh explains its options
 make clean                  # list runs, then use make clean RUN=<run-id>
 ```
 
@@ -620,7 +628,7 @@ scripts once with Docker and once with Podman. The job `routing` runs
 
 ## Related
 
-Two service nodes. No automatic promotion. Check the old writer is isolated before changing who can write.
+Two service nodes. No automatic promotion by default. Check the old writer is isolated before changing who can write.
 
 [Two-VM trial](test/results/operations.md) · [Two manual recovery drills](test/results/manual-recovery.md) · [Expired approval and rejoin](test/results/approval-expiry.md)
 

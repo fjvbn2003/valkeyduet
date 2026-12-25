@@ -1,0 +1,15 @@
+Size of the container log of a node that is attached to nothing: started with `up --witness`, no agent.
+bin/valkeyduet 95019bab84e58cc7..., Valkey 9.2.2, Docker 29.7.2, arm64, 2026-12-25T18:48Z.
+Bytes that `docker logs` prints, before and after 60 s.
+
+minute 1: 3191 to 15876, 12685 bytes
+minute 2: 15876 to 28776, 12900 bytes
+minute 3: 28776 to 41676, 12900 bytes
+
+The last lines:
+7:S 25 Dec 2026 18:51:28.371 * Connecting to PRIMARY 127.0.0.1:1
+7:S 25 Dec 2026 18:51:28.371 * PRIMARY <-> REPLICA sync started
+7:S 25 Dec 2026 18:51:28.371 # Error condition on socket for SYNC: Connection refused
+7:S 25 Dec 2026 18:51:29.374 * Connecting to PRIMARY 127.0.0.1:1
+7:S 25 Dec 2026 18:51:29.374 * PRIMARY <-> REPLICA sync started
+7:S 25 Dec 2026 18:51:29.374 # Error condition on socket for SYNC: Connection refused

@@ -83,7 +83,14 @@ INIT_SH = r"""#!/bin/sh
 umask 077
 s=/data/valkeyduet.conf
 if [ -L "$s" ]; then echo "refusing a symlinked role file" >&2; exit 1; fi
-if [ -f "$s" ]; then echo existing; exit 0; fi
+if [ -f "$s" ]; then
+  # Valkey would ignore other files, start empty, and write over them later.
+  if [ "$3" = witness ] && [ ! -s /data/appendonlydir/appendonly.aof.manifest ]; then
+    if [ -e /data/dump.rdb ] || [ -e /data/appendonlydir ] || [ -e /data/appendonly.aof ]; then echo noaof; exit 3; fi
+  fi
+  echo existing
+  exit 0
+fi
 if [ "$3" = rejoin ]; then echo "rejoin requires the existing node's data directory" >&2; exit 3; fi
 if [ -e /data/dump.rdb ] || [ -e /data/appendonlydir ] || [ -e /data/appendonly.aof ]; then
   if [ -z "$1" ] || [ "$2" != 1 ]; then echo hasdata; exit 3; fi
@@ -127,6 +134,23 @@ case "$mode" in
   rejoin) [ "$fresh" = no ] && [ -z "$r" ] || refuse "Use --for-rejoin only with a saved primary." ;;
   *) refuse "Unknown start mode." ;;
 esac
+
+# Under a witness every start is passive, whatever the saved role. The agent of
+# duetwitness decides after it has read the record on the witness.
+if [ "${WITNESS:-0}" = 1 ]; then
+  [ "$mode" = normal ] || refuse "Use duetwitness rejoin on a node under a witness."
+  mode=passive
+  # The data may be needed even if this node does not come back as the primary. Valkey ignores
+  # everything but a complete append-only file. Without one it would start empty.
+  # A new replica has no data at all.
+  if [ "$fresh" = no ] && { [ -z "$r" ] || [ -e /data/dump.rdb ] || [ -e /data/appendonlydir ] || [ -e /data/appendonly.aof ]; }; then
+    manifest=/data/appendonlydir/appendonly.aof.manifest
+    [ -f "$manifest" ] && [ ! -L "$manifest" ] && [ -s "$manifest" ] ||
+      refuse "Missing AOF manifest. Inspect storage. A pair that ran with rdb has to be converted first, see docs/witness.md."
+    valkey-check-aof "$manifest" >/dev/null 2>&1 ||
+      refuse "AOF verification failed. Preserve the files and inspect both copies. See docs/witness.md."
+  fi
+fi
 
 if [ -z "$r" ] && [ "$mode" = normal ]; then
   if [ "$fresh" = no ]; then
@@ -197,13 +221,19 @@ fi
 # across restarts. Other settings come from the generated node.conf.
 tmp=$(mktemp "$s.XXXXXXXX") || exit 1
 printf '%s\n%s\n' "$header" "$r" > "$tmp" && mv "$tmp" "$s" || exit 1
-if [ "$mode" = rejoin ]; then
+if [ "$mode" != normal ]; then
   # Valkey reads "-" only in the final argument position. Append the
   # restrictions to an unlinked, private stream after every site setting.
+  if [ "$mode" = passive ]; then
+    # Read-only and attached to nothing. No server listens on this port.
+    last='replicaof 127.0.0.1 1'
+  else
+    last=$(printf 'bind 127.0.0.1\nprotected-mode yes')
+  fi
   stream=$(mktemp) || exit 1
   exec 3< "$stream" 4> "$stream"
   rm "$stream" || exit 1
-  cat "$d/node.conf" >&4 && printf '\nbind 127.0.0.1\nprotected-mode yes\n' >&4 || exit 1
+  cat "$d/node.conf" >&4 && printf '\n%s\n' "$last" >&4 || exit 1
   exec docker-entrypoint.sh valkey-server "$s" - <&3 3<&- 4>&-
 fi
 exec docker-entrypoint.sh valkey-server "$s" - < "$d/node.conf"
@@ -564,10 +594,10 @@ def try_facts(args, where, timeout=15):
         return None, e.msg
 
 
-def duet_env(args):
+def duet_env(args, timeout=None):
     """This node's own address and its peer's, from the config mounted in the container."""
     p = subprocess.run([args.runtime, "exec", args.name, "cat", CONF + "/duet.env"], stdout=subprocess.PIPE,
-                       stderr=subprocess.PIPE)
+                       stderr=subprocess.PIPE, timeout=timeout)
     if p.returncode != 0:
         die("cannot read %s/duet.env in container %s: %s" % (CONF, args.name, why(p)))
     d = dict(re.findall(r"^(\w+)=(.*)$", p.stdout.decode(), re.M))
@@ -794,6 +824,7 @@ class RoleWatch:
         self.stop = threading.Event()
         self.lock = threading.Lock()
         self.said = None
+        self.read_marker = self.witness = self.marked = None    # is the node under a witness, read once per process
         never = (None, None)                                # (facts or None, when the probe began)
         self.last = {"local": never, "peer": never}         # the last probe, answered or not
         self.answered = {"local": never, "peer": never}     # the last probe that got an answer
@@ -815,6 +846,8 @@ class RoleWatch:
         lag = metrics.get("lag_bytes")
         if me:
             primary, replica = primary_faults(me, seen), replica_faults(me, peer, lag, self.args.max_lag_bytes)
+            if self.witness:
+                primary = primary + ["under_witness"]       # only `duetwitness node` knows the record
         else:
             # An answer that is too old means that the poller itself is stuck.
             why_not = "local_stale" if last["local"][0] else "local_unavailable"
@@ -850,6 +883,11 @@ class RoleWatch:
                 f = check_facts(self.args, side)
             except Exception:       # whatever went wrong, it is not an answer
                 f = None
+            if side == "local" and f and self.read_marker and f["run_id"] != self.marked:
+                try:
+                    self.witness, self.marked = self.read_marker(), f["run_id"]
+                except (SystemExit, OSError, subprocess.TimeoutExpired):
+                    f = None        # not known yet whether this node may answer for itself
             self.record(side, f, began)
             self.announce()
             # A client that died can also show up as a write check without an answer.
@@ -995,6 +1033,7 @@ def cmd_serve(args):
     args.timeout, args.connect_timeout = max(1, min(5, int(args.stale_after))), 2
     args.exec_limit = 2 * args.timeout + 2
     watch = RoleWatch(args)
+    watch.read_marker = lambda: duet_env(args, args.exec_limit).get("WITNESS") == "1"
     for number in (signal.SIGTERM, signal.SIGINT):
         signal.signal(number, lambda *_: watch.stop.set())
     pollers = [threading.Thread(target=watch.poll, args=(side,), daemon=True) for side in ("local", "peer")]
@@ -1288,9 +1327,17 @@ def reject_rejoin_only(env):
         die("this container is for inspection and rejoin only. Keep application traffic isolated.", 1)
 
 
+def reject_witness(env, instead):
+    """Under a witness only the recorded primary may write. A role change by hand would bypass the record."""
+    if env.get("WITNESS") == "1":
+        die("this node is under a witness (`up --witness`), so its role is not changed from here.\n  %s\n"
+            "  See docs/witness.md." % instead, 1)
+
+
 def cmd_switch(args):
     env = duet_env(args)
     reject_rejoin_only(env)
+    reject_witness(env, "Use `duetwitness switch`.")
     me, why_me = try_facts(args, "local")
     peer, why_peer = try_facts(args, "peer")
     if not me or not peer:
@@ -1533,6 +1580,7 @@ def cmd_promote(args):
         return 0
     env = duet_env(args)
     reject_rejoin_only(env)
+    reject_witness(env, "The agent promotes the replica. If it cannot, see `duetwitness force`.")
     view = recovery_view(args, me, env)
     why_peer = require_missing_peer(args)
     say("Candidate %s: %s" % (args.name, describe(me)))
@@ -1648,6 +1696,8 @@ def writes_held(args, already):
 
 def cmd_rejoin(args):
     env = duet_env(args)
+    if not getattr(args, "under_witness", False):
+        reject_witness(env, "Use `duetwitness rejoin`, which checks the record first.")
     me = facts(args, "local")
     peer, why_peer = try_facts(args, "peer")
     if not peer:
@@ -1796,9 +1846,32 @@ def require_reconfiguration_window(args, directory):
         die("cannot inspect runtime or configuration. No settings changed.", 1)
 
 
+def under_witness(directory):
+    """Whether the last `up` or `quadlet` with this configuration put the node under a witness."""
+    try:
+        with open(os.path.join(directory, "duet.env")) as f:
+            return "WITNESS=1" in f.read().splitlines()
+    except FileNotFoundError:
+        return False
+    except OSError as e:
+        die("cannot read the configuration in %s: %s" % (directory, e.strerror or e), 1)
+
+
+def check_witness_options(args, directory):
+    if args.witness:
+        if getattr(args, "for_rejoin", False):
+            die("under a witness every start is passive. Start the node normally, then use `duetwitness rejoin`", 1)
+        if args.persistence != "aof" or not args.announce:
+            die("--witness needs --announce, and --persistence aof", 1)
+    elif under_witness(directory) and not args.without_witness:
+        die("this node is under a witness. Repeat --witness to keep that, or stop the agents of both nodes and pass "
+            "--without-witness to go back to manual control. See docs/witness.md.", 1)
+
+
 def ensure_conf(args):
     """Passwords, the Valkey settings and three small scripts, in a directory only this user can read."""
     d = conf_dir(args)
+    check_witness_options(args, d)
     peer_host, peer_port = split_addr(args.peer, "--peer")
     if args.announce:
         split_addr(args.announce, "--announce")
@@ -1828,7 +1901,8 @@ def ensure_conf(args):
                         "replicaof", "slaveof", "dir", "port", "include", "appendonly", "appenddirname",
                         "appendfilename", "aof-load-truncated", "dbfilename", "replica-announce-ip",
                         "replica-announce-port", "min-replicas-to-write", "min-replicas-max-lag",
-                        "min-slaves-to-write", "min-slaves-max-lag", "replica-read-only", "slave-read-only"}):
+                        "min-slaves-to-write", "min-slaves-max-lag", "replica-read-only", "slave-read-only"}
+                        or args.witness and option in {"bind", "repl-diskless-load", "replica-serve-stale-data"}):
                     die("%s: quoted directive or managed setting in --extra-config" % path)
                 extra.append(line)
     if args.dry_run:
@@ -1852,6 +1926,8 @@ def ensure_conf(args):
         env += "ANNOUNCE_HOST=%s\nANNOUNCE_PORT=%d\n" % split_addr(args.announce, "--announce")
     if getattr(args, "for_rejoin", False):
         env += "REJOIN_ONLY=1\n"
+    if args.witness:
+        env += "WITNESS=1\n"
     write_private(os.path.join(d, "duet.env"), env + "PERSISTENCE=%s\n" % args.persistence)
     write_private(os.path.join(d, "node.conf"), node_conf(args, admin, secret, extra))
     for name, text in (("cli.sh", CLI_SH), ("init.sh", INIT_SH), ("start.sh", START_SH)):
@@ -1875,12 +1951,14 @@ def init_cmd(args, conf):
     for m in mounts(args, conf):
         cmd += ["-v", m]
     return cmd + [args.image, CONF + "/init.sh", "replicaof %s %d" % (host, port) if args.role == "replica" else "",
-                  "1" if args.replace_data else "0", "rejoin" if getattr(args, "for_rejoin", False) else "normal"]
+                  "1" if args.replace_data else "0", "rejoin" if getattr(args, "for_rejoin", False) else
+                  "witness" if getattr(args, "witness", False) else "normal"]
 
 
 def restart_policy(args):
-    # Even a persistent primary may have been superseded while it was offline.
-    return "no"
+    # Even a persistent primary may have been superseded while it was offline. Under a witness a node
+    # always starts passive, so it may come back by itself.
+    return "unless-stopped" if getattr(args, "witness", False) else "no"
 
 
 def run_cmd(args, conf):
@@ -1901,6 +1979,10 @@ def init_state(args, conf):
     if word == "hasdata":
         die("unmarked Valkey data. Preserve the directory and investigate. A new primary needs empty storage. "
             "Only a new replica can discard these data with --replace-data.", 1)
+    if word == "noaof":
+        die("--witness needs the append-only file, and this directory has data without a complete one. Valkey would start "
+            "empty. It was not started, and the data is as before. Convert the pair to the append-only file first, see "
+            "docs/witness.md. To go back, repeat `up` with --without-witness.", 1)
     if p.returncode != 0 or word not in ("new", "existing"):
         die("could not prepare the data directory: %s" % why(p))
     return word
@@ -1916,7 +1998,8 @@ def wait_ready(args, seconds):
             last[0] = "local probe failed"
             st = subprocess.run([args.runtime, "inspect", "-f", "{{.State.Status}}", args.name],
                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout.decode().strip()
-            if st in ("exited", "dead"):
+            # It stopped. A restart policy may try again: "restarting" with Docker, "stopped" in between with Podman.
+            if st in ("exited", "dead", "restarting", "stopped"):
                 die("the container stopped during startup. Review `%s logs --tail 5 %s` privately. "
                     "Logs can contain credentials." % (args.runtime, args.name), 1)
             return False
@@ -1977,6 +2060,10 @@ def cmd_up(args):
         die("could not start the container: %s%s" % (p.stderr.decode().strip(), "\n  (`valkeyduet down` removes an old "
             "container and keeps its data)" if "already in use" in p.stderr.decode() else ""), 1)
     wait_ready(args, args.start_timeout)
+    if args.witness:
+        say("node up in %.0f ms, read-only and attached to nothing. The agent (`duetwitness node`) gives it a role."
+            % ((time.monotonic() - t0) * 1000))
+        return 0
     if args.for_rejoin:
         say("Rejoin only. Local connections inside the container, no published ports. Review `valkeyduet rejoin`.")
         return 0
@@ -2051,7 +2138,7 @@ def cmd_quadlet(args):
     unit += ["PublishPort=%s" % p for p in args.publish or ["127.0.0.1:6379:6379"]]
     unit += ["Volume=%s" % m for m in mounts(args, conf)]
     unit += ["PodmanArgs=--stop-timeout=60", "Exec=sh %s/start.sh" % CONF, "", "[Service]",
-             "Restart=no", "TimeoutStartSec=300", "TimeoutStopSec=90", ""]
+             "Restart=%s" % ("on-failure" if args.witness else "no"), "TimeoutStartSec=300", "TimeoutStopSec=90", ""]
     text = "\n".join(unit)
     path = os.path.join(out, args.name + ".container")
     if args.dry_run:
@@ -2061,7 +2148,10 @@ def cmd_quadlet(args):
     os.makedirs(out, exist_ok=True)
     write_private(path, text)
     say("wrote %s (data directory: %s role)" % (path, "new, starts as " + args.role if state == "new" else "keeps its"))
-    say("This is a manual-start unit. Verify the peer's role before every restart.")
+    if args.witness:
+        say("The node starts passive. The agent (`duetwitness node`) gives it a role.")
+    else:
+        say("This is a manual-start unit. Verify the peer's role before every restart.")
     say("next: systemctl --user daemon-reload && systemctl --user start %s.service && valkeyduet status --name %s"
         % (args.name, args.name))
     return 0
@@ -2264,8 +2354,15 @@ def main():
         p.add_argument("--publish", action="append", help="port mapping, repeatable (default: 127.0.0.1:6379:6379). Specify this host's private address for replication.")
         p.add_argument("--require-replica", action="store_true",
                        help="the primary refuses writes while no replica is following it (min-replicas-to-write 1)")
-        p.add_argument("--max-lag", type=int, default=10,
-                       help="with --require-replica: seconds without word from the replica before writes are refused (default 10)")
+        p.add_argument("--max-lag", type=int, default=None,
+                       help="with --require-replica: seconds without word from the replica before writes are refused "
+                            "(default 10, with --witness 5)")
+        w = p.add_mutually_exclusive_group()
+        w.add_argument("--witness", action="store_true",
+                       help="experimental: start passive and leave the role to `duetwitness node`. Implies "
+                            "--require-replica. See docs/witness.md")
+        w.add_argument("--without-witness", action="store_true",
+                       help="take a node that was started with --witness back to manual control")
         p.add_argument("--persistence", choices=["aof", "rdb", "none"], default="aof",
                        help="aof: append-only file plus snapshots (default). rdb: snapshots only. none: memory only")
         p.add_argument("--backlog-size", default="64mb",
@@ -2277,6 +2374,8 @@ def main():
                        help="let a new replica start on a directory that already holds Valkey data (the data is replaced)")
         p.add_argument("--start-timeout", type=int, default=120, help="seconds to wait for Valkey to start (default 120)")
         p.add_argument("--wait", type=float, default=60, help="seconds to wait for a replica to connect (default 60)")
+        # This abbreviation of --wait was unique before --witness existed.
+        p.add_argument("--w", dest="wait", type=float, default=argparse.SUPPRESS, help=argparse.SUPPRESS)
         p.add_argument("--dry-run", action="store_true", help="print what would be run")
 
     p = sub.add_parser("up", help="start this node as primary or replica")
@@ -2394,6 +2493,9 @@ def main():
             for arg in value if isinstance(value, list) else (value,):
                 if isinstance(arg, str) and ("\r" in arg or "\n" in arg):
                     ap.error("Quadlet arguments must fit on a single line")
+    if args.cmd in ("up", "quadlet"):
+        args.require_replica = args.require_replica or args.witness
+        args.max_lag = args.max_lag if args.max_lag is not None else 5 if args.witness else 10
     if hasattr(args, "name") and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", args.name):
         ap.error("--name must be a container name")
     if args.cmd == "switch" and not 0.001 <= args.timeout < 2**63 / 1000:

@@ -4,7 +4,9 @@
 
 The saved output of the runs that the documentation quotes. A number in
 `README.md`, `docs/`, `examples/` or `CHANGELOG.md` should be findable in one
-of these files. The logs are the output as it was printed; none was edited.
+of these files. The logs are the output as it was printed; none was edited,
+except that the line `Test run <run ID>` was removed from the two witness logs
+named below.
 The five `0.1.0-ci-ubuntu-…` files were cut out of the logs of one GitHub
 Actions run: the time the runner puts before every line and the runner's own
 lines around each step were removed, nothing else.
@@ -105,6 +107,33 @@ Unreleased version, after 0.1.0. No HAProxy, keepalived or systemd was involved
 in the first three runs. The CI logs are from
 [run 51794110672](https://github.com/fjvbn2003/valkeyduet/actions/runs/51794110672) of
 commit c93cf21, Ubuntu 24.04 on x86_64, without the runner's timestamps.
+
+## Witness
+
+| File | Script | Started (UTC) | Host, runtime | Result |
+|---|---|---|---|---|
+| [`witness-arm64-docker.log`](witness-arm64-docker.log) | `RUNS=12 test/witness.sh` | 2026-12-25T18:21:47Z | arm64, macOS 26.5.2, Docker Desktop (engine 29.7.2) | 132 ok, 0 failed |
+| [`witness.md`](witness.md) | `test/witness-faults.py`, faults F1 to F16 except F15, and planned switches | 2026-12-25 | the same | 463 runs, 0 failed, no confirmed write missing. The page also counts the lost plain writes |
+| [`witness-faults.log`](witness-faults.log) | the output of those runs, one line each | 2026-12-25 | the same | 463 runs, 0 failed |
+| [`witness-faults-f10.txt`](witness-faults-f10.txt) | how long both nodes accepted writes in each run of F10 | 2026-12-25 | the same | taken from the result file of the script |
+| [`witness-faults-broken.log`](witness-faults-broken.log) | the same script with one rule taken out of `bin/duetwitness`. At the end the earlier version in the two newest tests | 2026-12-25 | the same | **earlier version**, see below and `witness.md` |
+| [`witness-faults-detail.txt`](witness-faults-detail.txt) | excerpts of agent logs and of `INFO` | 2026-12-25 | the same | **earlier version**, headings added |
+| [`witness-log-size.txt`](witness-log-size.txt) | how fast the container log of a detached node grows | 2026-12-25T18:48Z | the same | 12,685 to 12,900 bytes a minute |
+| [`witness-model.txt`](witness-model.txt) | `test/witness_model.py` with several bounds, then without each rule | 2026-12-25 | arm64, macOS 26.5.2, Python 3.9.6 | no violation, 12 of 12 mutants found |
+| [`witness-scenarios-arm64-docker.log`](witness-scenarios-arm64-docker.log) | `test/scenarios.sh`, for the commands without a witness | 2026-12-25T18:34:33Z | arm64, macOS 26.5.2, Docker Desktop (engine 29.7.2) | 140 ok, 0 failed; 1303 s |
+
+Unreleased version, after 0.1.0. SHA-256 of the tested files:
+`a44c0e34df13c4cb82358f599d21b3c798068e9ffce03cb9cb7d0b650eebe1b9` for `bin/duetwitness` and
+`95019bab84e58cc722ff8c1ffeb882c4d91ca51e29f0c603eb7e067f78f2d542` for `bin/valkeyduet`.
+The two files marked **earlier version** were made with
+`b6ae40c08caaed692153b22c87f400af9d77e422c48462f847cadda23bb3f68b` for `bin/duetwitness`, before
+the last fixes, and were not repeated.
+In `witness.sh` the nodes ran as containers limited to 256 MB, the witness and both agents
+as processes on the same machine. Other containers ran at the same time. The protocol model
+ran beside `witness.sh`, and fault runs beside `scenarios.sh`. The line `Test run` with the run ID was removed from the
+logs of `witness.sh` and `scenarios.sh`. After these runs only the client of `witness.sh`
+and the check of w02 that uses it were changed: they now compare the node of the last accepted write, and
+the log prints it.
 
 ## Earlier runs
 

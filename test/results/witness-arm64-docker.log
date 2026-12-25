@@ -1,0 +1,178 @@
+valkeyduet with a witness: Docker version 29.7.2, build a7dcaa6, image valkey/valkey:9.2, 2026-12-25T18:21:47Z
+# tool: valkeyduet 0.1.0, python 3.9.6, bash 3.2.57(1)-release
+# host: Darwin 25.5.0 arm64, macOS 26.5.2, 10 CPUs, 68719476736 B memory
+# runtime: docker client 29.7.2, engine 29.7.2 linux/arm64, Docker Desktop, kernel 7.0.12-linuxkit, 10 CPUs, 8319504384 B memory
+# other containers running on this runtime when the run started: 4
+# image: valkey/valkey:9.2, id sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91, linux/arm64, digest valkey/valkey@sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91
+# server: A Valkey 9.2.2, B Valkey 9.2.2, build 7e63fd2e387ca13, as the container sees its system: Linux 7.0.12-linuxkit aarch64
+w01 a fresh pair under a witness
+  ok    PAIR is recorded with A as the primary
+  ok    the primary accepts writes
+  ok    the replica refuses writes
+  ok    the write gate is closed in PAIR (min-replicas-to-write 1)
+  ok    valkeyduet switch is refused
+  ok    valkeyduet promote --plan is refused
+  ok    valkeyduet promote --plan --solo is refused
+  ok    valkeyduet rejoin is refused
+  ok    valkeyduet rejoin --yes is refused
+  ok    valkeyduet up without --witness is refused
+  ok    duetwitness status is healthy
+  ok    and shows both nodes with the key of node a
+  ok    and shows both nodes with the key of node b
+w02 the primary is killed under load, 12 times
+        run 1, a killed: no accepted write for 14559 ms, {"confirmed": 394, "confirmed_missing": 0, "missing_written_on": [], "plain": 23, "plain_missing": 0}
+  ok    run 1: b took over and the client went on there
+  ok    run 1: no confirmed write is missing
+  ok    run 1: the old primary came back read-only
+  ok    run 1: after the rejoin the pair is in PAIR again
+        run 2, b killed: no accepted write for 14713 ms, {"confirmed": 396, "confirmed_missing": 0, "missing_written_on": [], "plain": 23, "plain_missing": 0}
+  ok    run 2: a took over and the client went on there
+  ok    run 2: no confirmed write is missing
+  ok    run 2: the old primary came back read-only
+  ok    run 2: after the rejoin the pair is in PAIR again
+        run 3, a killed: no accepted write for 14680 ms, {"confirmed": 399, "confirmed_missing": 0, "missing_written_on": [], "plain": 22, "plain_missing": 0}
+  ok    run 3: b took over and the client went on there
+  ok    run 3: no confirmed write is missing
+  ok    run 3: the old primary came back read-only
+  ok    run 3: after the rejoin the pair is in PAIR again
+        run 4, b killed: no accepted write for 14746 ms, {"confirmed": 395, "confirmed_missing": 0, "missing_written_on": [], "plain": 23, "plain_missing": 0}
+  ok    run 4: a took over and the client went on there
+  ok    run 4: no confirmed write is missing
+  ok    run 4: the old primary came back read-only
+  ok    run 4: after the rejoin the pair is in PAIR again
+        run 5, a killed: no accepted write for 14476 ms, {"confirmed": 397, "confirmed_missing": 0, "missing_written_on": [], "plain": 23, "plain_missing": 0}
+  ok    run 5: b took over and the client went on there
+  ok    run 5: no confirmed write is missing
+  ok    run 5: the old primary came back read-only
+  ok    run 5: after the rejoin the pair is in PAIR again
+        run 6, b killed: no accepted write for 14747 ms, {"confirmed": 395, "confirmed_missing": 0, "missing_written_on": [], "plain": 22, "plain_missing": 0}
+  ok    run 6: a took over and the client went on there
+  ok    run 6: no confirmed write is missing
+  ok    run 6: the old primary came back read-only
+  ok    run 6: after the rejoin the pair is in PAIR again
+        run 7, a killed: no accepted write for 14525 ms, {"confirmed": 383, "confirmed_missing": 0, "missing_written_on": [], "plain": 23, "plain_missing": 0}
+  ok    run 7: b took over and the client went on there
+  ok    run 7: no confirmed write is missing
+  ok    run 7: the old primary came back read-only
+  ok    run 7: after the rejoin the pair is in PAIR again
+        run 8, b killed: no accepted write for 14717 ms, {"confirmed": 385, "confirmed_missing": 0, "missing_written_on": [], "plain": 23, "plain_missing": 0}
+  ok    run 8: a took over and the client went on there
+  ok    run 8: no confirmed write is missing
+  ok    run 8: the old primary came back read-only
+  ok    run 8: after the rejoin the pair is in PAIR again
+        run 9, a killed: no accepted write for 14556 ms, {"confirmed": 395, "confirmed_missing": 0, "missing_written_on": [], "plain": 24, "plain_missing": 0}
+  ok    run 9: b took over and the client went on there
+  ok    run 9: no confirmed write is missing
+  ok    run 9: the old primary came back read-only
+  ok    run 9: after the rejoin the pair is in PAIR again
+        run 10, b killed: no accepted write for 14772 ms, {"confirmed": 388, "confirmed_missing": 0, "missing_written_on": [], "plain": 22, "plain_missing": 0}
+  ok    run 10: a took over and the client went on there
+  ok    run 10: no confirmed write is missing
+  ok    run 10: the old primary came back read-only
+  ok    run 10: after the rejoin the pair is in PAIR again
+        run 11, a killed: no accepted write for 14528 ms, {"confirmed": 387, "confirmed_missing": 0, "missing_written_on": [], "plain": 23, "plain_missing": 0}
+  ok    run 11: b took over and the client went on there
+  ok    run 11: no confirmed write is missing
+  ok    run 11: the old primary came back read-only
+  ok    run 11: after the rejoin the pair is in PAIR again
+        run 12, b killed: no accepted write for 14788 ms, {"confirmed": 398, "confirmed_missing": 0, "missing_written_on": [], "plain": 23, "plain_missing": 0}
+  ok    run 12: a took over and the client went on there
+  ok    run 12: no confirmed write is missing
+  ok    run 12: the old primary came back read-only
+  ok    run 12: after the rejoin the pair is in PAIR again
+        time without an accepted write, 12 runs: median 14696 ms, min 14476 ms, max 14788 ms
+w03 the replica is killed and comes back
+  ok    the primary goes on alone
+  ok    the replica is eligible again without an operator
+        no accepted write for 2483 ms
+  ok    both changes are recorded
+  ok    no accepted write is missing on the replica
+w04 the witness is down, then the primary dies
+  ok    the primary still accepts writes
+  ok    /primary is still 200
+  ok    without the witness nobody is promoted
+  ok    with the witness back the replica takes over
+  ok    and accepts writes
+  ok    the pair is in PAIR again
+w05 the link between the nodes is cut, both reach the witness
+  ok    the primary asks first and goes on alone
+  ok    the other node refuses writes
+  ok    and is still a replica
+        no accepted write for 315 ms
+  ok    the pair is in PAIR again
+  ok    no accepted write is missing on the replica
+w06 the primary is cut off from the replica and from the witness
+  ok    the replica takes over
+  ok    and accepts writes
+  ok    the old primary refuses clients
+  ok    /primary is 200 on one node only
+        no accepted write for 9722 ms, {"confirmed": 267, "confirmed_missing": 0, "missing_written_on": ["b"], "plain": 51, "plain_missing": 17}
+  ok    no confirmed write is missing
+  ok    the old primary gave up its role
+  ok    and still refuses clients
+  ok    the pair is in PAIR again
+w07 planned switch under load, both directions
+  ok    switch 1: switched in 2.3 s, generation 36, PAIR(b)
+  ok    switch 1: the pair is in PAIR with b
+        no accepted write for 740 ms, {"confirmed": 1212, "confirmed_missing": 0, "missing_written_on": [], "plain": 0, "plain_missing": 0}
+  ok    switch 1: no write is missing
+  ok    switch 2: switched in 2.3 s, generation 38, PAIR(a)
+  ok    switch 2: the pair is in PAIR with a
+        no accepted write for 773 ms, {"confirmed": 1212, "confirmed_missing": 0, "missing_written_on": [], "plain": 0, "plain_missing": 0}
+  ok    switch 2: no write is missing
+w08 the witness restarts, and loses its file
+  ok    after a restart the record is the same
+  ok    with the same generation
+  ok    a damaged record is reported
+  ok    the primary still accepts writes
+  ok    init refuses the node that is not the primary
+  ok    init with the primary is accepted
+  ok    the pair is in PAIR again
+  ok    with a higher generation
+w09 a node comes back with a torn append-only file
+  ok    the primary goes on alone
+  ok    the replica does not start and says why
+  ok    status names the node
+  ok    on an empty directory it is eligible again by itself
+  ok    the other node takes over
+  ok    and accepts writes
+  ok    the old primary waits for a person
+  ok    after the rejoin the pair is in PAIR again
+w10 the primary is lost, and so is the file of the witness
+  ok    force points to init
+  ok    init refuses while a node is silent
+  ok    init for the surviving node
+  ok    it becomes the primary
+  ok    the old primary comes back read-only
+  ok    the pair is in PAIR again
+w11 there is one agent per container
+  ok    a second agent with another state directory is refused
+w12 leave the witness and come back
+  ok    both nodes keep their roles
+  ok    valkeyduet status is healthy
+  ok    the primary accepts writes without an agent
+  ok    the pair is in PAIR again
+  ok    with its data
+w13 both servers lose power
+  ok    nobody accepts writes
+  ok    status says that a person has to decide
+  ok    the copies can be compared: IDENTICAL: 9299 keys
+        record     generation 2, PAIR(a)
+        a          replica, 9299 keys, process 91866727, offset 1, applied generation 2, automatic, 0.3 s ago
+        b          replica, 9299 keys, process 6bb2a539, offset 1, applied generation 2, automatic, 0.5 s ago
+        Nothing changed. `force` makes node a the primary with the data it has. Writes that only the other node has are lost.
+        After a restart the offsets start again and do not compare. Look at the data itself, see docs/witness.md.
+        Isolate the other node first. Then add --peer-fenced RECORD --accept-data-loss.
+  ok    force shows the key counts of both nodes first
+  ok    a person decides
+  ok    the node accepts writes
+  ok    the pair is in PAIR again
+  ok    with its data
+w14 the other server is lost while a switch hands over to it
+  ok    try 2: the old primary waits for a server that is gone
+  ok    it refuses writes
+  ok    a person decides
+  ok    it accepts writes
+  ok    with its data
+  ok    the pair is in PAIR again
+passed 132, failed 0

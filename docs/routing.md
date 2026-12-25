@@ -57,7 +57,8 @@ A 503 names its reasons in the body and in `/state`.
 | `local_stale` | No probe finished within `--stale-after`. |
 | `split_brain` | Both nodes are primaries and see each other. Both answer 503. [Choose one](recovery.md). |
 | `writes_blocked` | Valkey refuses writes (failed save, `maxmemory`, missing replica) or holds them (`CLIENT PAUSE`). |
-| `local_only` | A node opened with `up --for-rejoin`. |
+| `local_only` | A node opened with `up --for-rejoin`. From the [agent](witness.md#what-the-agent-answers) of a witness: closed to clients. |
+| `under_witness` | A node started with `up --witness`. Ask its [agent](witness.md) instead. |
 | `synchronizing`, `link_down`, `no_primary`, `replication_id_mismatch` | The replica does not follow the peer. |
 | `lag_exceeded`, `lag_unknown` | With `--max-lag-bytes`: too far behind, or the primary did not answer. |
 | `node_identity` | The peer address leads back to this node. |

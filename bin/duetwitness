@@ -1,0 +1,2024 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT-0
+"""duetwitness: automatic failover for a valkeyduet pair, with a small third machine as arbiter.
+
+EXPERIMENTAL. Read docs/witness.md before you use it.
+
+The witness keeps one record per cluster on disk: who the primary is, and
+whether the other node may take over. Every change is a compare-and-set that
+raises the generation by one. Nothing on the witness changes the record on a
+timer. An agent beside each Valkey node reports to the witness, asks for the
+changes and applies the record to its own node, and to no other.
+
+  keygen                       make the keys for one cluster
+  witness                      the arbiter, on the third machine
+  node                         the agent, one beside each Valkey node
+  status, init, switch, force  operator commands
+  rejoin                       bring back an old primary, on its own server
+
+`node` and `rejoin` need bin/valkeyduet next to this file. The others do not.
+
+Python 3.6+ standard library only.
+"""
+import argparse
+import collections
+import copy
+import fcntl
+import hashlib
+import hmac
+import importlib.machinery
+import importlib.util
+import ipaddress
+import json
+import math
+import os
+import re
+import secrets
+import shutil
+import signal
+import socket
+import stat
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+VERSION = "0.1.0"
+PROTOCOL = "duetwitness-1"
+OPERATOR = "operator"
+RECEIVER = "witness"
+NAME_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")
+KEY_RE = re.compile(r"[0-9a-f]{64}")
+RUN_RE = re.compile(r"[0-9a-f]{40}")                # Valkey's run_id: new for every server process
+MODES = ("PAIR", "SOLO", "SWITCHING")
+MAX_GEN = 2 ** 53
+MAX_NUMBER = 2 ** 63            # positions and key counts are signed 64-bit integers in Valkey
+MAX_BODY = 4096                 # bytes of one request or reply
+MAX_HEAD = 4096
+MAX_CONNECTIONS = 32
+REQUEST_SECONDS = 3             # for one whole request on the witness
+FRESH = 3                       # seconds after which a contact or a sample counts as old
+BEAT_FRESH = 5                  # seconds after which the witness calls a node silent
+MARGIN = 3                      # seconds by which --wait must exceed the lag limit of the other node's Valkey
+REACH = 10 ** 6                 # a node cannot really be this many generations ahead of the witness
+SKIP = 1000                     # generations left out when a silent node may have applied newer records
+ANY_ADDRESS = "* -::*"          # Valkey's own default for `bind`
+FAULTS = ("not_under_witness", "diskless_load", "no_lag_limit", "wait_too_short")
+DEAD = ("127.0.0.1", 1)         # a detached replica follows this address, where nothing listens
+STATUS = {200: "OK", 400: "Bad Request", 403: "Forbidden", 404: "Not Found", 405: "Method Not Allowed",
+          408: "Request Timeout", 409: "Conflict", 413: "Payload Too Large", 500: "Internal Server Error"}
+
+
+def die(msg, code=2):
+    print("duetwitness: " + msg, file=sys.stderr)
+    sys.exit(code)
+
+
+def say(msg=""):
+    try:
+        sys.stdout.write(msg + "\n")
+        sys.stdout.flush()
+    except OSError:                 # nobody reads the log any more. Keep working
+        pass
+
+
+def log(msg):
+    say(time.strftime("%Y-%m-%dT%H:%M:%SZ ", time.gmtime()) + msg)
+
+
+def boot_clock():
+    """Seconds that never go back and, on Linux, also count while the machine is suspended."""
+    if sys.platform.startswith("linux"):
+        try:
+            return time.clock_gettime(getattr(time, "CLOCK_BOOTTIME", 7))       # the name exists since Python 3.7
+        except OSError:
+            pass
+    return time.monotonic()
+
+
+def write_durable(path, text):
+    """Replace PATH, or leave the old file. Returns only when file and directory are on disk."""
+    parent = os.path.dirname(os.path.abspath(path))
+    fd, tmp = tempfile.mkstemp(dir=parent, prefix=".tmp-")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            os.fchmod(f.fileno(), 0o600)
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+        tmp = None
+        sync_directory(parent)
+    finally:
+        if tmp is not None:
+            os.unlink(tmp)
+
+
+def sync_directory(path):
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def private_directory(path):
+    path = os.path.abspath(os.path.expanduser(path))
+    try:
+        os.makedirs(path, mode=0o700, exist_ok=True)
+        info = os.lstat(path)
+    except OSError as e:
+        die("cannot use directory %s: %s" % (path, e.strerror or e), 1)
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
+        die("%s must be a directory of this user with mode 0700 and no symlink" % path, 1)
+    return path
+
+
+def lock_file(path, what):
+    """Hold PATH until this process ends."""
+    fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        os.close(fd)
+        die("another %s" % what, 1)
+    return fd
+
+
+def read_keys(path):
+    """{(cluster, name): key} from a private file with lines of CLUSTER NAME KEY."""
+    path = os.path.expanduser(path)
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError as e:
+        die("cannot read key file %s: %s" % (path, e.strerror or e), 1)
+    with os.fdopen(fd, "rb") as f:
+        info = os.fstat(f.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != 0o600:
+            die("key file %s must be a regular file of this user with mode 0600" % path, 1)
+        text = f.read(1 << 16).decode("ascii", "replace")
+    keys = {}
+    for line in text.splitlines():
+        if not line.strip() or line.startswith("#"):
+            continue
+        part = line.split()
+        if (len(part) != 3 or not NAME_RE.fullmatch(part[0]) or not NAME_RE.fullmatch(part[1])
+                or not KEY_RE.fullmatch(part[2]) or (part[0], part[1]) in keys):
+            die("key file %s: expected lines of CLUSTER NAME KEY, as `duetwitness keygen` writes them" % path, 1)
+        keys[part[0], part[1]] = bytes.fromhex(part[2])
+    if not keys or len(set(keys.values())) != len(keys):
+        die("key file %s: no key, or one key used twice" % path, 1)
+    return keys
+
+
+def own_key(path, operator=None):
+    """(cluster, name, key) from a file that holds one key."""
+    keys = read_keys(path)
+    if len(keys) != 1:
+        die("%s must hold exactly one key" % path, 1)
+    (cluster, name), key = list(keys.items())[0]
+    if operator is not None and (name == OPERATOR) != operator:
+        die("%s is %s key. This command needs %s key"
+            % (path, "the operator" if name == OPERATOR else "a node", "the operator" if operator else "a node"), 1)
+    return cluster, name, key
+
+
+# ---------------------------------------------------------------- the record
+
+Record = collections.namedtuple("Record", "gen mode primary primary_run replica_run")
+
+
+def make_record(d):
+    """A Record from decoded JSON. ValueError when any field is not what this tool writes."""
+    if not isinstance(d, dict):
+        raise ValueError("not a record")
+    r = Record(*[d.get(k) for k in Record._fields])
+    if (type(r.gen) is not int or not 0 < r.gen < MAX_GEN or r.mode not in MODES
+            or not isinstance(r.primary, str) or not NAME_RE.fullmatch(r.primary)
+            or not isinstance(r.primary_run, str) or not RUN_RE.fullmatch(r.primary_run)):
+        raise ValueError("invalid record")
+    if r.mode == "SOLO":
+        if r.replica_run is not None:
+            raise ValueError("invalid record")
+    elif not isinstance(r.replica_run, str) or not RUN_RE.fullmatch(r.replica_run) or r.replica_run == r.primary_run:
+        raise ValueError("invalid record")
+    return r
+
+
+def digest(r):
+    """Tells two records with the same generation apart."""
+    return hashlib.sha256(compact(r._asdict()).encode()).hexdigest()[:16] if r else None
+
+
+def show(r):
+    return "generation %d, %s(%s)" % (r.gen, r.mode, r.primary) if r else "no record"
+
+
+def compact(value):
+    return json.dumps(value, sort_keys=True, separators=(",", ":"))
+
+
+# ---------------------------------------------------------------- messages
+
+def signature(key, direction, d, body):
+    """HMAC-SHA256 over the version, both ends, the operation, the generation, the nonce and the body."""
+    head = "\n".join([PROTOCOL, direction, str(d.get("cluster")), str(d.get("from")), str(d.get("to")),
+                      str(d.get("op")), str(d.get("gen")), str(d.get("nonce"))])
+    # The sender of HEAD is not known yet. "surrogatepass" has bytes for every string that JSON can carry.
+    return hmac.new(key, head.encode("utf-8", "surrogatepass") + b"\n" + body, hashlib.sha256).hexdigest()
+
+
+def same(a, b):
+    return hmac.compare_digest(a.encode("utf-8"), b.encode("utf-8"))
+
+
+class Refused(Exception):
+    """An answer without a signature: the request was not understood or not authentic."""
+
+    def __init__(self, status):
+        Exception.__init__(self, STATUS[status])
+        self.status = status
+
+
+def receive(conn, end):
+    """(first line, headers, body) of one HTTP message. END bounds the whole message, not one read."""
+    data, body_at, size = b"", None, 0
+    while body_at is None or len(data) < body_at + size:
+        if body_at is None and len(data) > MAX_HEAD:
+            raise Refused(413)
+        left = end - time.monotonic()
+        if left <= 0:
+            raise Refused(408)
+        conn.settimeout(left)
+        try:
+            chunk = conn.recv(4096)
+        except socket.timeout:
+            raise Refused(408)
+        if not chunk:
+            raise Refused(400)
+        data += chunk
+        if body_at is None and b"\r\n\r\n" in data:
+            body_at = data.index(b"\r\n\r\n") + 4
+            lines = data[:body_at - 4].decode("latin-1").split("\r\n")
+            headers = {}
+            for line in lines[1:]:
+                k, _, v = line.partition(":")
+                headers[k.strip().lower()] = v.strip()
+            length = headers.get("content-length", "0")
+            if not re.fullmatch("[0-9]{1,6}", length) or "transfer-encoding" in headers:
+                raise Refused(400)
+            size = int(length)
+            if size > MAX_BODY:
+                raise Refused(413)
+    return lines[0], headers, data[body_at:body_at + size]
+
+
+def decode(body):
+    try:
+        d = json.loads(body.decode("utf-8"))
+    except (ValueError, RecursionError):
+        raise Refused(400)
+    if not isinstance(d, dict):
+        raise Refused(400)
+    return d
+
+
+class WitnessError(Exception):
+    """No authentic answer. The request may still have been carried out."""
+
+
+class Client:
+    """Signed requests to the witness, one at a time. Every ownership request names the generation it replaces."""
+
+    def __init__(self, address, cluster, name, key, timeout=1.5):
+        self.address, self.cluster, self.name, self.key, self.timeout = address, cluster, name, key, timeout
+        self.challenge = ""
+
+    def exchange(self, path, body, mac):
+        end = time.monotonic() + self.timeout
+        try:
+            with socket.create_connection(self.address, self.timeout) as conn:
+                conn.settimeout(max(0.01, end - time.monotonic()))
+                conn.sendall(("POST %s HTTP/1.0\r\nContent-Type: application/json\r\nContent-Length: %d\r\n"
+                              "X-Duet-MAC: %s\r\n\r\n" % (path, len(body), mac)).encode("ascii") + body)
+                first, headers, reply = receive(conn, end)
+        except (OSError, Refused) as e:
+            raise WitnessError("no answer (%s)" % (getattr(e, "strerror", None) or e or "timeout"))
+        m = re.match(r"HTTP/1\.[01] ([0-9]{3})", first)
+        if not m:
+            raise WitnessError("not a witness")
+        return int(m.group(1)), headers, reply
+
+    def call(self, op, gen=0, **fields):
+        for _ in range(3):
+            d = dict(fields, cluster=self.cluster, op=op, gen=gen, to=RECEIVER, nonce=secrets.token_hex(16),
+                     challenge=self.challenge)
+            d["from"] = self.name
+            body = compact(d).encode("utf-8")
+            status, headers, reply = self.exchange("/1/" + op, body, signature(self.key, "request", d, body))
+            if status not in (200, 409, 500):
+                raise WitnessError("refused with status %d%s" % (status, ", check the key" if status == 403 else ""))
+            try:
+                r = decode(reply)
+            except Refused:
+                raise WitnessError("not a witness")
+            if (not same(signature(self.key, "reply", r, reply), headers.get("x-duet-mac", ""))
+                    or r.get("nonce") != d["nonce"] or r.get("to") != self.name or r.get("op") != op):
+                raise WitnessError("the answer is not authentic")
+            self.challenge = r.get("challenge") or self.challenge
+            if status == 200:
+                return r
+            if status == 500:
+                raise WitnessError("the witness cannot use its disk")
+        raise WitnessError("another process uses the same key")
+
+
+# ---------------------------------------------------------------- the witness
+
+class Arbiter:
+    """The durable record of one cluster, and the only code that changes it."""
+
+    def __init__(self, directory, cluster, nodes, clock=time.monotonic):
+        self.path = os.path.join(directory, cluster + ".json")
+        self.audit = os.path.join(directory, cluster + ".log")
+        self.cluster, self.nodes, self.clock = cluster, sorted(nodes), clock
+        self.record = self.frozen = self.problem = None
+        self.beats = {}
+        self.dirty = True           # what is on disk was not confirmed by this process yet
+        self.confirm()
+
+    def confirm(self):
+        """Read the record and make sure that it survives a power loss before anyone hears about it."""
+        self.record = self.frozen = self.problem = None
+        try:
+            with open(self.path, "rb") as f:
+                text = f.read(1 << 16)
+                os.fsync(f.fileno())
+            sync_directory(os.path.dirname(self.path))
+        except FileNotFoundError:
+            self.problem = "no_record"
+        except OSError:
+            self.problem = "disk"
+            return
+        else:
+            try:
+                d = json.loads(text.decode("utf-8"))
+                check = d.pop("sha256")
+                if d.get("cluster") != self.cluster or hashlib.sha256(compact(d).encode()).hexdigest() != check:
+                    raise ValueError("checksum")
+                self.record, self.frozen = make_record(d), d.get("frozen")
+                if self.frozen is not None:
+                    self.problem = "frozen"
+            except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
+                self.record, self.problem = None, "unreadable"
+        self.dirty = False
+
+    def save(self, record, frozen=None):
+        """Durable before it counts. After any error the disk decides what the record is."""
+        d = dict(record._asdict(), cluster=self.cluster, frozen=frozen)
+        d["sha256"] = hashlib.sha256(compact(d).encode()).hexdigest()
+        self.dirty = True
+        write_durable(self.path, compact(d) + "\n")
+        self.record, self.frozen, self.dirty = record, frozen, False
+        self.problem = "frozen" if frozen is not None else None
+
+    def ready(self):
+        if self.dirty:
+            self.confirm()
+        if self.problem == "disk":
+            self.dirty = True
+            raise OSError("cannot confirm the record")
+
+    def seen(self, gen, mark=None):
+        """A node that applied a newer record than this one proves that this record is an old copy. So does
+        another record with the same generation, once the old copy was changed."""
+        if self.record and self.problem is None and (gen > self.record.gen
+                                                     or gen == self.record.gen and mark != digest(self.record)):
+            log("%s: FROZEN. A node applied %s generation %d and this record is %s. Restored from an old copy? "
+                "See `duetwitness status`." % (self.cluster, "another record with" if gen == self.record.gen else "the newer",
+                                               gen, show(self.record)))
+            self.save(self.record, frozen=gen)
+
+    def view(self, sender, both=False):
+        """What a reply holds: the record, and what the other node last reported. With BOTH, or for an operator, both."""
+        beats = {}
+        for n in self.nodes if both else [n for n in self.nodes if n != sender]:
+            beat, at = self.beats.get(n, (None, None))
+            beats[n] = dict(beat, age=round(self.clock() - at, 1)) if beat else None
+        return {"record": self.record._asdict() if self.record else None, "problem": self.problem, "nodes": beats}
+
+    def note(self, text):
+        """The decisions of operators are on disk before they count."""
+        with open(self.audit, "a", encoding="utf-8") as f:
+            os.fchmod(f.fileno(), 0o600)
+            f.write(time.strftime("%Y-%m-%dT%H:%M:%SZ ", time.gmtime()) + text + "\n")
+            f.flush()
+            os.fsync(f.fileno())
+
+    def change(self, op, sender, d):
+        """None when the request was carried out, else why not."""
+        gen, run, other = d["gen"], d.get("run"), d.get("replica_run")
+        for value in (run, other):
+            if value is not None and not (isinstance(value, str) and RUN_RE.fullmatch(value)):
+                return "bad_request"
+        if op == "init":
+            return self.init(d)
+        if self.problem and not (op == "force" and self.problem == "frozen"):
+            return self.problem
+        r = self.record
+        if gen != r.gen:
+            return "stale_generation"
+        if op == "force":
+            return self.force(d, run)
+        mine = sender == r.primary
+        new = None
+        if op == "solo":
+            if mine and run == r.primary_run and (r.mode != "SWITCHING" or self.restarted(self.other(sender), r.replica_run)):
+                new = Record(gen + 1, "SOLO", sender, run, None)
+        elif op == "pair":
+            if mine and run == r.primary_run and r.mode == "SOLO" and other and other != run:
+                why = self.unfit({sender: run, self.other(sender): other})
+                if why:
+                    return why
+                new = Record(gen + 1, "PAIR", sender, run, other)
+        elif op == "promote":
+            if not mine and run == r.replica_run and (r.mode == "PAIR" or r.mode == "SWITCHING"
+                                                      and self.restarted(r.primary, r.primary_run)):
+                new = Record(gen + 1, "SOLO", sender, run, None)
+        elif op == "switch":
+            if r.mode == "PAIR":
+                why = self.unfit({r.primary: r.primary_run, self.other(r.primary): r.replica_run})
+                if why:
+                    return why
+                new = r._replace(gen=gen + 1, mode="SWITCHING")
+        elif op == "finish":
+            # The settings were checked when the switch began. A refusal here would only keep writes stopped.
+            both = (r.primary_run, r.replica_run) if mine else (r.replica_run, r.primary_run)
+            if r.mode == "SWITCHING" and (run, other) == both:
+                new = Record(gen + 1, "PAIR", sender, run, other)
+        if not new:
+            return "not_allowed"
+        self.save(new)
+        log("%s: %s from %s, now %s" % (self.cluster, op.upper(), sender, show(new)))
+        return None
+
+    def recent(self, node):
+        beat, at = self.beats.get(node, (None, None))
+        return beat if beat and self.clock() - at <= BEAT_FRESH and beat.get("run") else None
+
+    def other(self, node):
+        return next(n for n in self.nodes if n != node)
+
+    def restarted(self, node, run):
+        """In SWITCHING both recorded processes have every confirmed write. When one of them is gone for good,
+        the other one may go on."""
+        beat = self.recent(node)
+        return bool(beat) and beat["run"] != run
+
+    def unfit(self, runs):
+        """Why these two server processes must not become a pair, or None. Each node may have to take over from
+        the other, and then its wait has to outlast the lag limit of that other Valkey."""
+        beats = [self.recent(n) for n in runs]
+        if not all(beats) or any(b["run"] != run for b, run in zip(beats, runs.values())):
+            return "node_silent"
+        a, b = beats
+        if a["faults"] or b["faults"] or a["wait"] < b["max_lag"] + MARGIN or b["wait"] < a["max_lag"] + MARGIN:
+            return "settings"
+        return None
+
+    def unused(self, silent):
+        """A generation that is newer than every record a node has applied, as far as that is known."""
+        used = [beat["applied"] for beat, _ in self.beats.values()] + [self.record.gen if self.record else 0, self.frozen or 0]
+        return max(used) + 1 + (SKIP if silent else 0)
+
+    def init(self, d):
+        """The first record, or a new one when the file was lost, damaged or restored from an old copy."""
+        node = d.get("node")
+        if self.record and self.problem is None:
+            return "record_exists"
+        if node not in self.nodes or len(self.nodes) != 2:
+            return "unknown_node"
+        beats = {n: self.recent(n) for n in self.nodes}
+        silent = [n for n in self.nodes if not beats[n]]
+        incident = d.get("incident")
+        if not beats[node] or silent and (d.get("accept_data_loss") is not True or not valid_incident(incident)):
+            return "node_silent"
+        if not all(b["automatic"] for b in beats.values() if b):
+            return "observe_only"
+        primaries = [n for n in self.nodes if beats[n] and beats[n]["role"] == "primary"]
+        if len(primaries) == 2:
+            return "two_primaries"
+        if primaries and primaries != [node]:
+            return "not_the_primary"
+        gen = self.unused(silent)
+        if d.get("accept_data_loss") is not True:
+            if gen > 1 and not primaries:
+                return "no_primary"
+            if any(b and b["applied"] > beats[node]["applied"] for b in beats.values()):
+                return "newer_elsewhere"
+        if gen >= MAX_GEN:
+            return "generation_limit"
+        new = Record(gen, "SOLO", node, beats[node]["run"], None)
+        self.note("init primary=%s generation=%d before=%s%s" % (node, new.gen, self.problem, " silent=%s incident=%s"
+                                                                 % (silent[0], incident) if silent else ""))
+        if self.problem == "unreadable":
+            os.replace(self.path, self.path + ".unreadable")
+        self.save(new)
+        log("%s: INIT, now %s" % (self.cluster, show(new)))
+        return None
+
+    def force(self, d, run):
+        node, incident = d.get("node"), d.get("incident")
+        if node not in self.nodes:
+            return "unknown_node"
+        if d.get("accept_data_loss") is not True or not valid_incident(incident):
+            return "not_confirmed"
+        beat = self.recent(node)
+        if not beat:
+            return "node_silent"
+        if beat["run"] != run:
+            return "process_changed"
+        if not beat["automatic"]:
+            return "observe_only"
+        new = Record(self.unused(not self.recent(self.other(node))), "SOLO", node, run, None)
+        if new.gen >= MAX_GEN:
+            return "generation_limit"
+        self.note("force primary=%s generation=%d incident=%s before=%s" % (node, new.gen, incident, show(self.record)))
+        self.save(new)
+        log("%s: FORCE by the operator under %s, now %s" % (self.cluster, incident, show(new)))
+        return None
+
+    def beat(self, node, d):
+        b = {k: d.get(k) for k in ("role", "run", "offset", "keys", "applied", "applied_mark", "automatic", "holds", "closed",
+                                   "conflict", "faults", "max_lag", "wait")}
+        limit = self.record.gen + REACH if self.record else MAX_GEN - 2 * REACH
+        if (b["role"] not in (None, "primary", "replica") or type(b["applied"]) is not int or not 0 <= b["applied"] <= limit
+                or any(b[k] is not None and (type(b[k]) is not int or abs(b[k]) >= MAX_NUMBER) for k in ("offset", "keys"))
+                or not (b["run"] is None or isinstance(b["run"], str) and RUN_RE.fullmatch(b["run"]))
+                or not (b["applied_mark"] is None or isinstance(b["applied_mark"], str)
+                        and re.fullmatch("[0-9a-f]{16}", b["applied_mark"]))
+                or any(type(b[k]) is not bool for k in ("automatic", "holds", "closed", "conflict"))
+                or type(b["max_lag"]) is not int or not 0 <= b["max_lag"] < 10 ** 9
+                or type(b["wait"]) not in (int, float) or not 0 <= b["wait"] <= 3600
+                or not isinstance(b["faults"], list) or len(b["faults"]) > len(FAULTS) or any(f not in FAULTS for f in b["faults"])):
+            return "bad_request"
+        self.beats[node] = (b, self.clock())
+        return None
+
+
+def valid_incident(text):
+    return (isinstance(text, str) and re.fullmatch("[a-zA-Z0-9][a-zA-Z0-9._/-]{0,127}", text)
+            and text.lower() not in ("yes", "true", "ok", "no", "false", "none", "record"))
+
+
+NODE_OPS = ("beat", "solo", "pair", "promote", "finish")
+OPERATOR_OPS = ("init", "force", "switch")
+
+
+class Witness:
+    """Checks who asks, then hands the request to the arbiter of the cluster. One request at a time."""
+
+    def __init__(self, directory, keys, clock=time.monotonic):
+        self.keys, self.lock, self.challenges = keys, threading.Lock(), {}
+        self.arbiters = {}
+        for cluster in sorted({c for c, _ in keys}):
+            nodes = [n for c, n in keys if c == cluster and n != OPERATOR]
+            if len(nodes) != 2 or (cluster, OPERATOR) not in keys:
+                die("cluster %s needs the keys of two nodes and of the operator" % cluster, 1)
+            self.arbiters[cluster] = a = Arbiter(directory, cluster, nodes, clock)
+            log("%s: %s" % (cluster, show(a.record) if not a.problem else "%s, %s" % (show(a.record), a.problem)))
+
+    def answer(self, first, headers, body):
+        """(status, reply dict or None, key). Without a valid signature there is no dict to answer with."""
+        m = re.fullmatch(r"([A-Z]{1,16}) (/[!-~]{0,255}) HTTP/1\.[01]", first)
+        if not m:
+            raise Refused(400)
+        if m.group(1) != "POST":
+            raise Refused(405)
+        op = m.group(2)[3:]
+        if not m.group(2).startswith("/1/") or op not in NODE_OPS + OPERATOR_OPS + ("state",):
+            raise Refused(404)
+        d = decode(body)
+        who = (d.get("cluster"), d.get("from"))
+        key = self.keys.get(who) if all(isinstance(x, str) for x in who) else None
+        good = same(signature(key or b"?", "request", d, body), headers.get("x-duet-mac", ""))
+        if not key or not good or d.get("op") != op or d.get("to") != RECEIVER:
+            raise Refused(403)
+        if (type(d.get("gen")) is not int or not 0 <= d["gen"] < MAX_GEN
+                or not isinstance(d.get("nonce"), str) or not re.fullmatch("[0-9a-f]{32}", d["nonce"])):
+            raise Refused(400)
+        reply = {"cluster": who[0], "from": RECEIVER, "to": who[1], "op": op, "gen": d["gen"], "nonce": d["nonce"]}
+        if op in OPERATOR_OPS and who[1] != OPERATOR or op in NODE_OPS and who[1] == OPERATOR:
+            raise Refused(403)
+        with self.lock:
+            return self.decide(who, op, d, reply), reply, key
+
+    def decide(self, who, op, d, reply):
+        a = self.arbiters[who[0]]
+        if op != "state":
+            # Each answer carries the token for the next request, so a recorded request is worth nothing later. Only
+            # a request that knew the token uses it up. Otherwise a repeated one would take it from the real node.
+            expected = self.challenges.get(who)
+            good = expected is not None and d.get("challenge") == expected
+            if good or expected is None:
+                self.challenges[who] = secrets.token_hex(16)
+            reply["challenge"] = self.challenges[who]
+            if not good:
+                return 409
+        try:
+            a.ready()
+            if op == "beat":
+                reason = a.beat(who[1], d)
+                if not reason:
+                    a.seen(d["applied"], d["applied_mark"])
+            elif op == "state":
+                reason = None
+            else:
+                reason = a.change(op, who[1], d)
+        except OSError as e:
+            log("%s: cannot use the state directory (%s). Nothing is granted." % (who[0], e.strerror or e))
+            return 500
+        reply.update(a.view(who[1], both=op == "state"), done=reason is None, reason=reason)
+        return 200
+
+    def serve_one(self, conn):
+        end = time.monotonic() + REQUEST_SECONDS
+        try:
+            mac, body = "", b""
+            try:
+                status, reply, key = self.answer(*receive(conn, end))
+                body = compact(reply).encode("utf-8")
+                mac = signature(key, "reply", reply, body)
+            except Refused as e:
+                status = e.status
+            except ValueError:              # nothing that a stranger sends may end in a traceback
+                status = 400
+            head = "HTTP/1.0 %d %s\r\nContent-Type: application/json\r\nContent-Length: %d\r\nX-Duet-MAC: %s\r\n\r\n"
+            conn.settimeout(max(0.1, end - time.monotonic()))
+            conn.sendall((head % (status, STATUS[status], len(body), mac)).encode("ascii") + body)
+            conn.shutdown(socket.SHUT_WR)
+            conn.settimeout(0.2)
+            conn.recv(4096)
+        except OSError:
+            pass
+        finally:
+            conn.close()
+
+
+def accept_loop(listener, work, stop, limit=MAX_CONNECTIONS):
+    slots = threading.BoundedSemaphore(limit)
+
+    def run(conn):
+        try:
+            work(conn)
+        finally:
+            slots.release()
+    listener.settimeout(0.25)
+    while not stop.is_set():
+        try:
+            conn = listener.accept()[0]
+        except socket.timeout:
+            continue
+        except OSError:
+            stop.wait(0.1)
+            continue
+        if not slots.acquire(False):
+            conn.close()
+            continue
+        try:
+            threading.Thread(target=run, args=(conn,), daemon=True).start()
+        except RuntimeError:
+            slots.release()
+            conn.close()
+    listener.close()
+
+
+def address(text):
+    m = re.fullmatch(r"(?:\[([0-9A-Fa-f:.]+(?:%[\w.-]+)?)\]|([A-Za-z0-9_.-]+)):([0-9]{1,5})", text)
+    if not m or not 0 < int(m.group(3)) < 65536:
+        raise argparse.ArgumentTypeError("expected HOST:PORT, with an IPv6 address in brackets")
+    return m.group(1) or m.group(2), int(m.group(3))
+
+
+def numeric_address(text):
+    host, port = address(text)
+    try:
+        ipaddress.ip_address(host.split("%")[0])
+    except ValueError:
+        raise argparse.ArgumentTypeError("give the IP address. A name lookup has no time limit, and an isolated node "
+                                         "would be closed too late")
+    return host, port
+
+
+def open_listener(where):
+    try:
+        family, kind, proto, _, target = socket.getaddrinfo(where[0], where[1], type=socket.SOCK_STREAM)[0]
+        ip = ipaddress.ip_address(target[0].split("%")[0])      # after the lookup: 0.0 and names are spellings too
+        if (getattr(ip, "ipv4_mapped", None) or ip).is_unspecified:
+            die("name one address of this machine to listen on, not all of them")
+        s = socket.socket(family, kind, proto)
+        try:
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            s.bind(target)
+            s.listen(MAX_CONNECTIONS)
+        except OSError:
+            s.close()
+            raise
+        return s
+    except OSError as e:
+        die("cannot listen on %s port %d: %s" % (where[0], where[1], e.strerror or e), 1)
+
+
+def stop_on_signal():
+    stop = threading.Event()
+    for number in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(number, lambda *_: stop.set())
+    return stop
+
+
+def cmd_witness(args):
+    keys = read_keys(args.keys)
+    directory = private_directory(args.state)
+    lock_file(os.path.join(directory, "lock"), "witness already uses %s" % directory)
+    for name in os.listdir(directory):
+        if name.startswith(".tmp-"):        # left by a stop between write and rename. It was never the record
+            os.unlink(os.path.join(directory, name))
+    witness = Witness(directory, keys)
+    listener = open_listener(args.listen)
+    stop = stop_on_signal()
+    log("witness for %s on %s port %d" % (" ".join(sorted(witness.arbiters)), args.listen[0], args.listen[1]))
+    accept_loop(listener, witness.serve_one, stop)
+    with witness.lock:              # let a change that is being written finish
+        log("stopped")
+    return 0
+
+
+# ---------------------------------------------------------------- the engine beside the agent
+
+def load_valkeyduet():
+    """bin/valkeyduet as a module. The agent talks to Valkey the same way it does."""
+    path = os.path.join(os.path.dirname(os.path.realpath(__file__)), "valkeyduet")
+    if not os.path.isfile(path):
+        die("%s not found. The node agent needs valkeyduet next to duetwitness" % path, 1)
+    loader = importlib.machinery.SourceFileLoader("valkeyduet", path)
+    module = importlib.util.module_from_spec(importlib.util.spec_from_loader("valkeyduet", loader))
+    before, sys.dont_write_bytecode = sys.dont_write_bytecode, True
+    try:
+        loader.exec_module(module)
+    finally:
+        sys.dont_write_bytecode = before
+    return module
+
+
+class EngineError(Exception):
+    pass
+
+
+class Engine:
+    """Valkey in this node's container, and read-only the one on the other node.
+
+    Connections stay open, because starting a process in a container takes longer than asking. Each one
+    is replaced after a while and ends by itself in the container if this process is killed.
+    """
+    LIFETIME = 300
+
+    def __init__(self, vk, name, runtime, clock=boot_clock):
+        self.vk, self.clock = vk, clock
+        self.args = argparse.Namespace(name=name, runtime=runtime, exec_limit=2 * self.LIFETIME, connect_timeout=2)
+        self.sessions = {}
+        self.sample = (None, None, None)    # the other node: (facts or None, when the probe began, when it ended)
+        self.env = {}
+
+    def ask(self, where, *cmd):
+        """One command on a connection that is kept. An error reply is an error."""
+        session, opened = self.sessions.get(where, (None, 0))
+        if session and time.monotonic() - opened > self.LIFETIME:
+            self.drop(where)
+            session = None
+        try:
+            if not session:
+                session = self.vk.Session(self.args, where, 2)
+                self.sessions[where] = (session, time.monotonic())
+            reply = session.q(*cmd)
+        except (self.vk.VkError, OSError, ValueError) as e:
+            self.drop(where)
+            raise EngineError(getattr(e, "msg", None) or str(e))
+        if isinstance(reply, self.vk.Err):
+            raise EngineError(str(reply))
+        return reply
+
+    def drop(self, where):
+        session = self.sessions.pop(where, (None, 0))[0]
+        if session:
+            session.p.kill()
+            session.close()
+
+    def facts(self, where):
+        text = self.ask(where, "INFO")
+        if not isinstance(text, str):       # the server went away in the middle of the answer
+            self.drop(where)
+            raise EngineError("no answer to INFO")
+        try:
+            f = self.vk.parse_facts(where, text)
+        except (self.vk.VkError, ValueError, IndexError, TypeError) as e:
+            raise EngineError(str(e))
+        f["source"] = (f.get("primary_host"), f.get("primary_port"))
+        f["gate"] = f["require_replica"]            # INFO shows the counter only while the limit is in force
+        m = re.search(r"^server_time_usec:([0-9]{1,18})", text, re.M)
+        f["time"] = int(m.group(1)) // 1000000 if m else None       # the wall clock from which the lags were computed
+        return f
+
+    def local(self):
+        try:
+            return self.facts("local")
+        except EngineError:
+            return None
+
+    def poll_peer(self, stop, interval):
+        while not stop.is_set():
+            began = self.clock()
+            try:
+                f = self.facts("peer")
+            except EngineError:
+                f = None
+            except Exception as e:              # whatever went wrong, it is not an answer
+                log("probe of the other node failed: %r" % e)
+                f = None
+            self.sample = (f, began, self.clock())
+            stop.wait(interval)
+
+    def container_file(self, path):
+        p = subprocess.run([self.args.runtime, "exec", self.args.name, "cat", path], stdin=subprocess.DEVNULL,
+                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=10)
+        if p.returncode:
+            raise EngineError("cannot read %s in container %s" % (path, self.args.name))
+        return p.stdout.decode("utf-8", "replace")
+
+    def inspect(self):
+        """What a new server process was started with: (settings of the container, saved role, faults)."""
+        try:
+            env = dict(re.findall(r"^(\w+)=(.*)$", self.container_file(self.vk.CONF + "/duet.env"), re.M))
+            saved = self.container_file(self.vk.STATE)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            raise EngineError(str(e))
+        self.env = env
+        faults = []
+        if env.get("WITNESS") != "1":
+            faults.append("not_under_witness")
+        got = {}
+        for key in ("min-replicas-max-lag", "repl-diskless-load"):
+            reply = self.ask("local", "CONFIG", "GET", key)
+            got[key] = reply[1] if isinstance(reply, list) and len(reply) == 2 else ""
+        if got["repl-diskless-load"] != "disabled":
+            faults.append("diskless_load")
+        lag = int(got["min-replicas-max-lag"]) if re.fullmatch("[0-9]{1,9}", got["min-replicas-max-lag"]) else 0
+        if not lag:
+            faults.append("no_lag_limit")
+        role = "replica" if re.search(r"^replicaof\s", saved, re.M | re.I) else "primary"
+        return {"faults": faults, "max_lag": lag, "saved": role}
+
+    @property
+    def peer(self):
+        return self.env.get("PEER_HOST"), int(self.env.get("PEER_PORT") or 0)
+
+    def expect(self, *cmd):
+        reply = self.ask("local", *cmd)
+        if reply != "OK" and not isinstance(reply, int):
+            raise EngineError("unexpected reply to %s" % cmd[0])
+
+    def follow(self, where):
+        self.expect("REPLICAOF", where[0], str(where[1]))
+
+    def lead(self):
+        self.expect("REPLICAOF", "NO", "ONE")
+
+    def set_gate(self, closed):
+        self.expect("CONFIG", "SET", "min-replicas-to-write", "1" if closed else "0")
+
+    def save_role(self):
+        self.expect("CONFIG", "REWRITE")
+
+    def bound_to(self):
+        reply = self.ask("local", "CONFIG", "GET", "bind")
+        if not isinstance(reply, list) or len(reply) != 2:
+            raise EngineError("unexpected reply to CONFIG")
+        return reply[1]
+
+    def set_bind(self, text):
+        self.expect("CONFIG", "SET", "bind", text)
+
+    def kick_clients(self):
+        for kind in ("normal", "pubsub"):
+            self.expect("CLIENT", "KILL", "TYPE", kind)
+
+    def hand_over(self, host, port, ms):
+        self.expect("FAILOVER", "TO", host, str(port), "TIMEOUT", str(ms))
+
+    def stop_hand_over(self):
+        """A handover to a server that is gone never ends, and until then Valkey refuses REPLICAOF. This node is a
+        primary again afterwards, with the write gate as it was."""
+        self.expect("FAILOVER", "ABORT")
+
+    def close(self):
+        for where in list(self.sessions):
+            self.drop(where)
+
+
+# ---------------------------------------------------------------- the agent
+
+NEVER = float("-inf")
+
+
+class Agent:
+    """Compares the last applied record with the state of this node and takes the next step.
+
+    Every step starts from what is true now, not from what happened before, so an agent that was killed
+    at any point carries on. What must not be forgotten is in the state file before it takes effect:
+      record   the last applied record. A record that is not newer is ignored.
+      closing  the generation in which the write gate was closed to ask for PAIR. The gate is not opened
+               again in that generation, because the request may still arrive at the witness.
+      moved    the generation in which FAILOVER was sent. It is sent once.
+      holds    this node may hold writes that the other one does not have.
+      bind     the listen addresses to restore after client traffic was cut off.
+      conflict the witness has another record with the generation of the applied one.
+      peer_lag the lag limit of the other Valkey, which the wait of this agent has to outlast.
+    """
+
+    def __init__(self, engine, client, name, path, args, clock=boot_clock):
+        self.engine, self.client, self.name, self.path, self.args, self.clock = engine, client, name, path, args, clock
+        self.automatic = args.automatic
+        self.record, self.closing, self.moved, self.holds, self.bind = None, 0, 0, None, None
+        self.conflict, self.peer_lag = False, None
+        self.me = self.me_at = None
+        self.run = None
+        self.setup = {"faults": [], "max_lag": 0, "saved": None}
+        now = clock()
+        self.seen_at = None             # last look that Valkey answered
+        self.heard = now                # last word from the other Valkey over the replication link
+        self.contact = now              # the same for a primary, but never later than what the word proves
+        self.ack = None                 # the last acknowledgement: (wall clock of Valkey when it came, position)
+        self.trail = collections.deque(maxlen=300)      # (when, own position) at the last looks as a primary
+        self.closed_at = now            # when clients were cut off. Only an answer to a later question ends that
+        self.witness_at = None          # last authentic answer of the witness
+        self.confirmed_at = NEVER       # when the last question was sent that the witness answered with the applied record
+        self.witness_problem = None
+        self.other = None, None         # last report of the other agent to the witness, and when
+        self.reported = (None, None)    # last position the primary reported to the witness, and when
+        self.detached_at = None
+        self.mark = None                # (process of the replica, own offset read after that process was seen)
+        self.wake = None                # when the next step is due, if that is before the next tick
+        self.said = {}
+        self.seen_peer = None           # observe mode: the last process of the other node
+        self.load()
+
+    # ---- the state file
+
+    def load(self):
+        try:
+            with open(self.path) as f:
+                d = json.load(f)
+            self.record = make_record(d["record"]) if d["record"] else None
+            self.closing, self.moved, self.holds, self.bind = int(d["closing"]), int(d["moved"]), d["holds"], d["bind"]
+            self.conflict, self.peer_lag = d["conflict"], d["peer_lag"]
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            die("cannot read %s (%s). Move it away to start without it. The node then asks the witness again."
+                % (self.path, e), 1)
+        self.fresh = self.record is None
+
+    def save(self):
+        write_durable(self.path, compact({
+            "schema": 1, "record": self.record._asdict() if self.record else None, "closing": self.closing,
+            "moved": self.moved, "holds": self.holds, "bind": self.bind, "conflict": self.conflict,
+            "peer_lag": self.peer_lag}) + "\n")
+
+    def note(self, topic, text):
+        """One line in the log each time what there is to say changes."""
+        if self.said.get(topic) != text:
+            self.said[topic] = text
+            if text:
+                log(text)
+
+    # ---- what is known
+
+    def recent(self, at, limit=FRESH):
+        return at is not None and self.clock() - at <= limit
+
+    def peer(self):
+        f, at, _ = self.engine.sample
+        return f if f and self.recent(at) else None
+
+    def mine(self):
+        return bool(self.record and self.me) and (self.record.primary, self.record.primary_run) == (self.name, self.me["run_id"])
+
+    def faults(self):
+        """Settings with which this node must not take over. The witness refuses PAIR for the same reasons."""
+        short = self.peer_lag is not None and self.args.wait < self.peer_lag + MARGIN
+        return self.setup["faults"] + (["wait_too_short"] if short else [])
+
+    def fit(self, run):
+        """Whether the agent beside the replica process RUN is there and would take over."""
+        other, at = self.other
+        if not other or self.clock() - at > BEAT_FRESH or other["run"] != run:
+            return False
+        short = other["wait"] < self.setup["max_lag"] + MARGIN
+        bad = other["faults"] or (["wait_too_short"] if short else [])
+        self.note("fit", "the replica is not made eligible. The other agent: %s" % ". ".join(explain(f) for f in bad)
+                  if bad else None)
+        return not bad
+
+    def look(self):
+        """Read this node. Everything that depends on the server process is dropped when that changed."""
+        at = self.clock()
+        me = self.engine.local()
+        if me and me["run_id"] != self.run:
+            try:
+                self.setup = self.engine.inspect()
+            except EngineError as e:
+                self.note("engine", "cannot read the settings of the container: %s" % e)
+                self.me = None          # what was known describes the process before this one
+                return
+            self.run, self.mark, self.detached_at, self.heard = me["run_id"], None, None, at
+            self.seen_at = None
+            if self.holds is None or (self.setup["saved"] == "primary" and not self.holds):
+                self.holds = self.setup["saved"] == "primary"
+                self.save()
+            self.trail.clear()
+            log("server process %s, %s, saved role %s" % (self.run[:8], me["role"], self.setup["saved"]))
+        self.me, self.me_at = me, at
+        self.note("engine", "Valkey answers" if me else "Valkey does not answer")
+        if not me:
+            return
+        before, self.seen_at = self.seen_at, at
+        if me["role"] == "replica" and me["source"] == DEAD:
+            self.detached_at = self.detached_at or self.clock()
+        else:
+            self.detached_at = None
+        if me["role"] == "primary":
+            if not self.trail:              # a new process or role: the replica gets time for its first word
+                self.heard, self.contact, self.ack = max(self.heard, at), at, None
+            self.trail.append((at, me["offset"]))
+            self.listen(me, at, at if before is None else before)
+            if not self.holds:
+                self.holds = True
+                self.save()
+        else:
+            self.trail.clear()
+            if me["link"] == "up" and me["last_io"] >= 0:
+                self.heard = max(self.heard, at - me["last_io"])
+        if not me["local_only"] and self.bind is not None:
+            self.bind = None
+            self.save()
+
+    def listen(self, me, at, before):
+        """What the acknowledgements of the replica say about the time of the last contact.
+
+        The lag in INFO is a difference of wall clocks, and an acknowledgement may have waited on the way. So an
+        acknowledgement counts only when it is a new one, which the lag and the clock reading beside it show. And
+        for the question whether somebody else may be the primary by now it counts as no younger than the last
+        look at which this node had written no more than what it acknowledges.
+        """
+        r = me["replicas"]
+        if len(r) != 1 or r[0]["state"] != "online":        # a second replica could answer for the first
+            self.ack = None
+            return
+        lag, offset = r[0]["lag"], r[0]["offset"]
+        ack = me["time"] - lag if me["time"] is not None else None, offset
+        if ack == self.ack:
+            return
+        self.ack = ack
+        self.heard = max(self.heard, at - lag if lag >= 0 else before)
+        known = [t for t, position in self.trail if position <= offset]
+        if known:
+            self.contact = max(self.contact, min(before, known[-1]))
+
+    def answered(self):
+        """When a question was asked whose answer shows that this primary has not been replaced: by the witness,
+        or by the recorded replica process, which is still attached."""
+        peer, at, _ = self.engine.sample
+        if (peer and peer["role"] == "replica" and peer["run_id"] == self.record.replica_run and peer["source"] != DEAD):
+            return max(self.confirmed_at, at)
+        return self.confirmed_at
+
+    def absorb(self, reply, asked=NEVER):
+        """Apply a record only when it is newer. True when it was."""
+        self.witness_at = self.clock()
+        self.witness_problem = reply.get("problem")
+        other = next(iter((reply.get("nodes") or {}).values()), None)
+        self.other = other, self.clock() - other["age"] if other else None
+        if other and other.get("role") == "primary" and other.get("offset") is not None:
+            self.reported = (other["offset"], self.clock() - other["age"])
+        if other and other["run"] and other["max_lag"] != self.peer_lag:
+            self.peer_lag = other["max_lag"]
+            self.save()
+        self.note("witness", "witness answers%s" % (", but: %s" % self.witness_problem if self.witness_problem else ""))
+        try:
+            new = make_record(reply["record"]) if reply.get("record") else None
+        except ValueError:
+            return False
+        if new and self.record and new.gen == self.record.gen and new != self.record and not self.conflict:
+            self.conflict = True
+            self.save()
+            log("CONFLICT: the witness has %s and this node applied %s. One of them comes from an old copy of the "
+                "witness. A person has to decide, see `duetwitness force`" % (show(new), show(self.record)))
+        if self.witness_problem or not new:
+            return False
+        if self.record and new.gen <= self.record.gen:
+            if new == self.record:
+                self.confirmed_at = asked
+            elif new.gen < self.record.gen:
+                self.note("witness", "the witness has an older record (%s), ignored" % show(new))
+            return False
+        if self.fresh:
+            self.closing = new.gen          # nothing is known here. A request for PAIR may be on its way
+        self.record, self.fresh, self.conflict, self.confirmed_at = new, False, False, asked
+        self.save()
+        log("record: %s" % show(new))
+        return True
+
+    def call(self, op, gen=0, **fields):
+        asked = self.clock()
+        try:
+            reply = self.client.call(op, gen, **fields)
+        except WitnessError as e:
+            self.note("witness", "witness: %s" % e)
+            return False
+        if op != "beat" or not reply.get("done", True):
+            self.note("refused", None if reply.get("done", True) else "the witness refused %s: %s"
+                      % (op.upper(), explain(reply.get("reason"))))
+        return self.absorb(reply, asked)
+
+    def beat(self):
+        me, faults = self.me, self.faults()
+        self.note("faults", "no failover to this node. %s" % ". ".join(explain(f) for f in faults) if faults else None)
+        self.call("beat", role=me["role"] if me else None, run=me["run_id"] if me else None,
+                  offset=me["offset"] if me else None, keys=me["keys"] if me else None,
+                  applied=self.record.gen if self.record else 0, applied_mark=digest(self.record), automatic=self.automatic,
+                  holds=bool(self.holds), closed=bool(me and me["local_only"]), conflict=self.conflict, faults=faults,
+                  max_lag=self.setup["max_lag"], wait=self.args.wait)
+
+    # ---- steps. Each returns True when the node should be looked at again at once
+
+    def ask(self, op, **fields):
+        return lambda: self.call(op, self.record.gen, run=self.me["run_id"], **fields)
+
+    def gate(self, closed):
+        def step():
+            if not closed:
+                self.same_process()
+            self.engine.set_gate(closed)
+            return True
+        return step
+
+    def same_process(self):
+        """Only the recorded server process may write alone. It could have been restarted since the last look."""
+        f = self.engine.local()
+        if not f or f["run_id"] != self.record.primary_run:
+            raise EngineError("this is not the server process that was elected")
+
+    def detach(self):
+        self.engine.follow(DEAD)
+        self.detached_at = self.clock()
+        return True
+
+    def attach(self):
+        self.engine.follow(self.engine.peer)
+        self.heard = self.clock()           # give the link time to come up
+        return True
+
+    def close_gate(self):
+        self.closing, self.mark = self.record.gen, None
+        self.save()
+        self.engine.set_gate(True)
+        return True
+
+    def promote(self):
+        self.same_process()
+        if not self.holds:
+            self.holds = True
+            self.save()
+        self.engine.set_gate(False)
+        self.engine.lead()
+        self.engine.save_role()
+        self.setup["saved"] = "primary"
+        return True
+
+    def demote(self):
+        self.engine.follow(DEAD)
+        self.detached_at = self.clock()
+        self.engine.set_gate(True)
+        self.engine.kick_clients()
+        return True
+
+    def save_role(self):
+        self.engine.save_role()
+        self.setup["saved"] = self.me["role"]
+        return True
+
+    def cut_clients(self):
+        self.bind = self.engine.bound_to()
+        self.save()
+        self.engine.set_bind("127.0.0.1")
+        self.closed_at = self.clock()
+        self.engine.kick_clients()
+        return True
+
+    def admit_clients(self):
+        # Without a state file the old addresses are not known. `up --witness` allows no others than the default.
+        self.engine.set_bind(self.bind or ANY_ADDRESS)
+        return True
+
+    def stop_hand_over(self):
+        self.engine.stop_hand_over()
+        return True
+
+    def leave_switch(self):
+        """The other recorded process is gone, so FAILOVER must not be sent any more in this generation."""
+        self.moved = self.record.gen
+        self.save()
+        return self.ask("solo" if self.record.primary == self.name else "promote")()
+
+    def hand_over(self):
+        self.moved = self.record.gen
+        self.save()
+        r = self.me["replicas"]
+        good = self.good_replica()
+        if not good or good["run_id"] != self.record.replica_run or (r[0]["host"], r[0]["port"]) != self.engine.peer:
+            log("switch given up: the replica is not ready, or --announce there differs from --peer here")
+            return True
+        self.engine.hand_over(r[0]["host"], r[0]["port"], 5000)
+        return True
+
+    # ---- the decision
+
+    def good_replica(self):
+        """The other node if it follows this primary right now, else None."""
+        me, peer = self.me, self.peer()
+        r = me["replicas"]
+        if (peer and len(r) == 1 and r[0]["state"] == "online" and 0 <= r[0]["lag"] <= 1 and peer["role"] == "replica"
+                and peer["link"] == "up" and not peer["loading"] and not peer["syncing"] and not peer["replicas"]
+                and peer["replid"] == me["replid"] and peer["gate"] and not peer["local_only"]
+                and peer["run_id"] != me["run_id"]):
+            return peer
+        return None
+
+    def plan(self):
+        """(what to do, function) for the next step, or None. Reads only what look() and the probes found."""
+        me, v, now = self.me, self.record, self.clock()
+        self.wake = None
+        if not me or not v or me["loading"]:
+            return None
+        if "not_under_witness" in self.setup["faults"]:
+            self.note("setup", "nothing is changed here: start the container with `valkeyduet up --witness`")
+            return None
+        mine = self.mine()
+        witness = self.recent(self.witness_at) and not self.witness_problem
+        cut = self.wants_cut(now)
+        if cut and not me["local_only"]:
+            return "cut off client traffic: %s" % cut, self.cut_clients
+        if self.conflict:
+            return None                 # until a person has decided
+        if not cut and me["local_only"]:
+            return "admit client traffic again", self.admit_clients
+        if me["failover"] != "no-failover" and v.mode != "SWITCHING":
+            return "stop the handover, the record is %s" % show(v), self.stop_hand_over
+        if me["role"] == "primary":
+            taking_over = v.mode == "SWITCHING" and v.primary != self.name and v.replica_run == me["run_id"]
+            if not mine and v.mode == "PAIR" and v.replica_run == me["run_id"] and (self.witness_at or 0) < self.me_at:
+                return None         # maybe a switch whose record has not been read yet. The gate is closed here
+            if not mine and not taking_over:
+                return "give up the primary role: the record is %s" % show(v), self.demote
+            if self.setup["saved"] != "primary" and v.mode != "SWITCHING":
+                return "save the primary role", self.save_role
+            return self.plan_primary(v, now, witness)
+        return self.plan_replica(v, now, witness, mine)
+
+    def wants_cut(self, now):
+        """Why clients must not reach this node, or None."""
+        me, v = self.me, self.record
+        if me["role"] == "replica":
+            # Also while a rejoin is copying. The old data is there until the link is up.
+            return ("it may hold data that the primary does not have. Run `duetwitness rejoin`"
+                    if v.primary != self.name and self.holds and (me["source"] == DEAD or me["link"] != "up") else None)
+        if self.conflict:
+            return "the witness has another record with the same generation"
+        if not self.mine():
+            # A closed node stays closed while it still runs as a primary. The next step takes that role away.
+            taking_over = v.mode == "SWITCHING" and v.replica_run == me["run_id"]
+            return "the record names the other node" if me["local_only"] and not taking_over else None
+        if v.mode != "PAIR":
+            return None
+        answered = self.answered()
+        if now - max(self.contact, answered) >= self.args.cut_after:
+            return "no contact with the replica and the witness for %g s" % self.args.cut_after
+        if me["local_only"] and answered <= self.closed_at:
+            return "neither the replica nor the witness has answered since"
+        return None
+
+    def protect(self):
+        """Close this node before the witness is asked, which can take a while without an answer."""
+        if (self.me and self.record and self.me["role"] == "primary" and not self.me["local_only"] and not self.me["loading"]
+                and "not_under_witness" not in self.setup["faults"]):
+            cut = self.wants_cut(self.clock())
+            if cut:
+                log("cut off client traffic: %s" % cut)
+                try:
+                    self.cut_clients()
+                except EngineError as e:
+                    log("failed: %s" % e)
+                self.look()
+
+    def switch_broken(self, v, witness):
+        """In SWITCHING: the other recorded process was restarted, so the switch cannot end, and this one has
+        every confirmed write. The witness checks the same report before it agrees."""
+        mine = self.name == v.primary
+        gone = v.replica_run if mine else v.primary_run
+        other, at = self.other
+        return (witness and self.me["run_id"] == (v.primary_run if mine else v.replica_run)
+                and self.me["failover"] == "no-failover" and other and self.clock() - at <= BEAT_FRESH and other["run"] and other["run"] != gone)
+
+    def unheard(self, v):
+        """In SWITCHING: the other node has taken over, but this one did not hear the answer and is a primary again.
+
+        Valkey hands over only after the other node had confirmed everything, and FAILOVER is sent once, so both stay
+        primaries until one follows. Without a replica this node has accepted nothing that anybody confirmed since."""
+        peer = self.peer()
+        return (v.primary == self.name and peer and peer["role"] == "primary" and peer["run_id"] == v.replica_run
+                and self.me["failover"] == "no-failover" and not self.me["replicas"])
+
+    def plan_primary(self, v, now, witness):
+        me, run = self.me, self.me["run_id"]
+        peer = self.peer()
+        silent = now - self.heard >= self.args.solo_after
+        if v.mode == "SWITCHING":
+            if not me["gate"]:
+                return "close the write gate", self.gate(True)
+            if self.switch_broken(v, witness):
+                return "go on alone, the other server process was restarted during the switch", self.leave_switch
+            if v.primary == self.name and self.moved != v.gen:
+                return "hand over to the other node", self.hand_over
+            if self.unheard(v):
+                return "follow the other node, it has taken over and the answer was lost", self.attach
+            other = v.replica_run if v.primary == self.name else v.primary_run
+            good = self.good_replica()
+            if witness and good and good["run_id"] == other and me["failover"] == "no-failover":
+                return "report the end of the switch", self.ask("finish", replica_run=other)
+            return None
+        solo = "ask for SOLO, to accept writes alone", self.ask("solo")
+        if v.mode == "PAIR":
+            if not me["gate"]:
+                return "close the write gate", self.gate(True)
+            if silent and witness:
+                return solo
+            if peer and peer["role"] == "replica" and peer["run_id"] != v.replica_run and witness:
+                return "ask for SOLO: the replica was restarted", self.ask("solo")
+            if not silent:
+                self.wake = self.heard + self.args.solo_after
+            return None
+        # SOLO. In the generation in which the gate was closed it stays closed until the witness has answered.
+        pairing = self.closing == v.gen
+        good = self.good_replica()
+        if me["gate"] and not pairing:
+            return "open the write gate", self.gate(False)
+        if not pairing or not me["gate"]:
+            if good and witness and not silent and not self.faults() and self.fit(good["run_id"]):
+                return "close the write gate, to make the replica eligible", self.close_gate
+            return None
+        if silent:
+            return solo if witness else None
+        if not good or not witness or not self.fit(good["run_id"]):
+            return None
+        if not self.mark or self.mark[0] != good["run_id"]:
+            # Writes that an earlier process confirmed are at or before a position read after this process was seen.
+            if self.engine.sample[2] <= self.me_at:
+                self.mark = (good["run_id"], me["offset"])
+        if self.mark and self.mark[0] == good["run_id"] and good["offset"] >= self.mark[1]:
+            return "ask for PAIR, the replica has everything", self.ask("pair", replica_run=good["run_id"])
+        return None
+
+    def plan_replica(self, v, now, witness, mine):
+        me = self.me
+        detached = me["source"] == DEAD
+        if not me["gate"] and not (mine and v.mode == "SOLO"):
+            return "close the write gate", self.gate(True)
+        if v.mode == "SWITCHING" and self.switch_broken(v, witness):
+            if self.unready(me):
+                return None
+            if not detached:
+                return "detach, the other server process was restarted during the switch", self.detach
+            return "ask to take over", self.leave_switch
+        if mine:
+            if v.mode != "SOLO":
+                if v.mode == "PAIR":
+                    self.note("stuck", "the record names this node but it is a replica. See docs/witness.md")
+                return None
+            if not detached:
+                return "detach from the old primary", self.detach
+            if now < self.detached_at + self.args.wait:
+                self.wake = self.detached_at + self.args.wait
+                self.note("wait", "elected. Waiting %g s since the detachment, for the old primary to close its gate"
+                          % self.args.wait)
+                return None
+            self.note("wait", None)
+            return "become the primary", self.promote
+        if v.primary == self.name:
+            self.note("stuck", "this server process is not the one that was elected. It stays passive. "
+                               "See `duetwitness force`")
+            return None
+        self.note("stuck", None)
+        peer = self.peer()
+        alive = peer and peer["role"] == "primary" and peer["run_id"] == v.primary_run
+        if me["link"] == "up" and me["source"] != DEAD and alive and peer["replid"] == me["replid"]:
+            if self.setup["saved"] != "replica":
+                return "save the replica role", self.save_role
+            if self.holds:
+                return "note that this node has a copy of the primary", self.forget
+        if v.mode == "SWITCHING":
+            return None
+        if v.mode == "PAIR" and v.replica_run == me["run_id"]:
+            if detached:
+                if alive:
+                    return "attach again, the primary answers", self.attach
+                if witness and not self.unready(me):
+                    return "ask for PROMOTE", self.ask("promote")
+                return None
+            if now - self.heard < self.args.failover_after:
+                self.wake = self.heard + self.args.failover_after
+                return None
+            if alive or not witness or self.unready(me):
+                return None
+            return "detach from the silent primary and ask for PROMOTE", self.detach
+        if me["source"] != self.engine.peer and alive and not self.holds:
+            return "follow the primary", self.attach
+        return None
+
+    def forget(self):
+        self.holds = False
+        self.save()
+        return True
+
+    def unready(self, me):
+        """Whether this node must not ask for the primary role."""
+        if self.peer_lag is None:
+            self.note("unready", "no failover: the lag limit of the other node is not known")
+            return True
+        self.note("unready", None)
+        return bool(self.faults()) or self.short_of(me)
+
+    def short_of(self, me):
+        """With --max-lag-bytes: why this node must not be elected."""
+        if self.args.max_lag_bytes is None:
+            return False
+        last, at = self.reported
+        # The report must be about as recent as the last word over the replication link.
+        gap = None if last is None or at < self.heard - FRESH else max(0, last - me["offset"])
+        bad = gap is None or gap > self.args.max_lag_bytes
+        self.note("gap", "no failover: %s" % ("the position of the primary is not known" if gap is None else
+                                              "%d bytes behind the last report of the primary" % gap) if bad else None)
+        return bad
+
+    def tick(self):
+        self.look()
+        if self.automatic:
+            self.protect()
+        self.beat()
+        if not self.automatic:
+            self.observe()
+            return
+        for _ in range(8):
+            step = self.plan()
+            if not step:
+                break
+            log(step[0])
+            try:
+                again = step[1]()
+            except EngineError as e:
+                log("failed: %s" % e)
+                break
+            self.look()
+            if not again:
+                break
+
+    def observe(self):
+        """Say what automatic mode would do next. Neither the node nor the record is changed. The plan is made on
+        a copy, because the load balancer asks this object at any time."""
+        peer = self.engine.sample[0]
+        if not self.me:
+            return
+        self.seen_peer = peer["run_id"] if peer else self.seen_peer
+        twin = copy.copy(self)
+        twin.me, twin.setup = dict(self.me, gate=True), dict(self.setup, faults=[])
+        other = self.other[0]
+        # `up --witness` would give the other Valkey a lag limit of its own.
+        manual = other and "not_under_witness" in other["faults"]
+        twin.peer_lag = 0 if self.peer_lag is None or manual else self.peer_lag
+        if not self.record:                 # what the witness would say about a pair in its present state
+            twin.witness_problem = None
+            twin.confirmed_at = NEVER if self.witness_at is None else self.witness_at
+            other = self.seen_peer or "0" * 40
+            pair = (self.name, self.me["run_id"], other) if self.me["role"] == "primary" else ("?", other, self.me["run_id"])
+            twin.record = Record(0, "PAIR", *pair)
+        step = twin.plan()
+        self.note("would", "would now: " + step[0] if step else None)
+
+    # ---- answers for a load balancer, in the format of `valkeyduet serve`
+
+    def state(self):
+        now, me, v = self.clock(), self.me, self.record
+        sample = self.engine.sample[0]
+        peer = self.peer()
+        fresh = me if me and self.recent(self.me_at) else None
+        if v and v.mode == "PAIR" and self.mine():
+            contact = self.recent(max(self.contact, self.answered()))
+        else:
+            contact = self.recent(self.heard) or self.recent(self.witness_at)
+        lag = None
+        if fresh and peer and peer["replid"] == me["replid"]:
+            pair = (me, peer) if me["role"] == "primary" else (peer, me)
+            lag = max(0, pair[0]["offset"] - pair[1]["offset"])
+        if not fresh:
+            primary = replica = ["local_stale" if me else "local_unavailable"]
+        else:
+            primary, replica = [], []
+            if me["role"] != "primary":
+                primary.append("not_primary")
+            if not v or v.primary != self.name or v.primary_run != me["run_id"]:
+                primary.append("not_elected" if v else "no_record")
+            if self.conflict:
+                primary.append("record_conflict")
+            if not self.automatic:
+                primary.append("observe_only")
+            if not contact:
+                primary.append("no_contact")
+            if me["role"] != "replica":
+                replica.append("not_replica")
+            elif me["link"] != "up" or me["source"] == DEAD:
+                replica.append("link_down")
+            if self.args.max_lag_bytes is not None and (lag is None or lag > self.args.max_lag_bytes):
+                replica.append("lag_unknown" if lag is None else "lag_exceeded")
+            for reasons in (primary, replica):
+                if me["loading"]:
+                    reasons.append("synchronizing")
+                if me["local_only"]:
+                    reasons.append("local_only")
+        health = [r for r in (primary if fresh and me["role"] == "primary" else replica)]
+        if not self.recent(self.witness_at):
+            health.append("witness_unavailable")
+        elif self.witness_problem:
+            health.append("witness_" + self.witness_problem)
+        if not v or v.mode != "PAIR":
+            health.append("not_paired")
+        if not self.automatic:
+            health.append("observe_only")
+        if fresh and (me["save_error"] or me["aof_error"]):
+            health.append("persistence_error")
+        if self.conflict:
+            health.append("record_conflict")
+        health += self.faults()
+        age = lambda at: None if at is None else round(now - at, 1)
+        return {"schema": 1, "tool": "duetwitness", "node": self.name, "automatic": self.automatic,
+                "record": {k: getattr(v, k) for k in ("gen", "mode", "primary")} if v else None, "holds_own_data": bool(self.holds), "lag_bytes": lag,
+                "nodes": {"local": {"up": bool(fresh), "role": me["role"] if fresh else None, "age_seconds": age(self.me_at)},
+                          "peer": {"up": bool(peer), "role": sample["role"] if peer else None,
+                                   "age_seconds": age(self.engine.sample[1])}},
+                "contact": {"replication": age(self.heard), "witness": age(self.witness_at)},
+                "primary": {"ready": not primary, "reasons": sorted(primary)},
+                "replica": {"ready": not replica, "reasons": sorted(replica)},
+                "health": {"ready": not health, "reasons": sorted(set(health))}}
+
+
+def container_lock(args):
+    """Two agents with different --state would not know of each other's requests, and could reopen the write gate."""
+    directory = private_directory("~/.cache/duetwitness")
+    name = "%s %s" % (args.runtime, args.name)
+    return os.path.join(directory, "agent-" + hashlib.sha256(name.encode("utf-8")).hexdigest())
+
+
+def cmd_node(args):
+    if args.interval > 2:
+        die("--interval must be at most 2")
+    if not args.solo_after < args.failover_after:
+        die("--solo-after must be shorter than --failover-after, so that a living primary asks first")
+    if not args.cut_after < args.wait:
+        die("--cut-after must be shorter than --wait, so that an isolated primary is closed before the other one opens")
+    cluster, name, key = own_key(args.key_file, operator=False)
+    vk = load_valkeyduet()
+    directory = private_directory(args.state or "~/.local/state/duetwitness/%s-%s" % (cluster, name))
+    lock_file(os.path.join(directory, "lock"), "agent already uses %s" % directory)
+    lock_file(container_lock(args), "agent of this account already runs for container %s. There must be exactly one"
+              % args.name)
+    engine = Engine(vk, args.name, args.runtime)
+    agent = Agent(engine, Client(args.witness, cluster, name, key), name, os.path.join(directory, "state.json"), args)
+    stop = stop_on_signal()
+    listener = vk.open_listener(*args.listen)
+    log("agent of node %s in cluster %s, container %s, %s. Roles on %s port %d"
+        % (name, cluster, args.name, "AUTOMATIC (experimental)" if args.automatic else "observe only",
+           args.listen[0], args.listen[1]))
+    threads = [threading.Thread(target=engine.poll_peer, args=(stop, args.interval), daemon=True),
+               threading.Thread(target=vk.http_loop, args=(listener, agent.state, stop), daemon=True)]
+    for t in threads:
+        t.start()
+    while not stop.is_set():
+        began = agent.clock()
+        try:
+            agent.tick()
+        except OSError as e:
+            # What must be on disk before a step is not there. The node keeps its role without an agent.
+            die("cannot write to %s (%s)" % (directory, e.strerror or e), 1)
+        due = began + args.interval
+        if agent.wake is not None:
+            due = min(due, max(agent.wake, began + 0.1))
+        stop.wait(max(0.05, due - agent.clock()))
+    for t in threads:
+        t.join(3)
+    engine.close()
+    log("stopped. The node keeps its role")
+    return 0
+
+
+# ---------------------------------------------------------------- operator commands
+
+REASONS = {
+    "record_exists": "the witness has a valid record already",
+    "node_silent": "a node did not report in the last %d s, or its Valkey does not answer. If that node is lost and "
+                   "isolated, `init` goes on without it after --peer-fenced RECORD --accept-data-loss" % BEAT_FRESH,
+    "observe_only": "an agent runs in observe mode",
+    "not_the_primary": "the other node is running as the primary",
+    "two_primaries": "both nodes are running as primaries. Decide which data counts, then use `duetwitness force`",
+    "no_primary": "neither node is a primary now, and the pair was in use before. Compare both copies first. "
+                  "--accept-data-loss confirms the choice",
+    "newer_elsewhere": "the other node has applied a newer record than this one, so it may have been the primary since and "
+                       "have newer data. Compare both copies first. --accept-data-loss confirms the choice",
+    "stale_generation": "the record changed in the meantime. Look at it again",
+    "not_allowed": "the present record does not allow it",
+    "process_changed": "the server process on that node changed. Look at it again",
+    "settings": "the settings of the two nodes do not allow a failover. See the reasons in `duetwitness status`",
+    "generation_limit": "a node reports an impossible generation. Its key may be in wrong hands",
+    "frozen": "the witness is frozen: a node has applied a newer or another record than this one. With one primary use "
+              "`duetwitness init`, with two `duetwitness force`",
+    "unreadable": "the record file is damaged. See `duetwitness init`",
+    "no_record": "there is no record. See `duetwitness init`",
+    "not_under_witness": "this container was not started with `valkeyduet up --witness`",
+    "diskless_load": "repl-diskless-load has to be disabled",
+    "no_lag_limit": "min-replicas-max-lag has to be more than 0",
+    "record_conflict": "it has applied another record with the same generation, from a second or a restored witness, and "
+                       "stays closed to clients. A person has to decide, see `duetwitness force`",
+    "wait_too_short": "--wait of this agent must be at least %d s longer than --max-lag of the other node" % MARGIN,
+}
+
+
+INCIDENT = ("--peer-fenced takes an incident or change ID: 1 to 128 letters, digits and the characters . _ / - with a letter "
+            "or digit first, and not a word such as yes or RECORD. Nothing changed")
+
+
+def explain(reason):
+    return REASONS.get(reason, reason)
+
+
+def operator_client(args, operator=True):
+    cluster, name, key = own_key(args.key_file, operator)
+    return Client(args.witness, cluster, name, key, timeout=5)
+
+
+def operator_call(client, op, gen=0, **fields):
+    try:
+        return client.call(op, gen, **fields)
+    except WitnessError as e:
+        die("%s. Check `duetwitness status` before you repeat this" % e if op != "state" else str(e), 1)
+
+
+def cmd_keygen(args):
+    if not NAME_RE.fullmatch(args.cluster) or len(set(args.nodes)) != 2 or OPERATOR in args.nodes \
+            or not all(NAME_RE.fullmatch(n) for n in args.nodes):
+        die("names are lower case letters, digits and hyphens, and the two nodes need different ones")
+    directory = private_directory(args.out)
+    lines = {n: "%s %s %s\n" % (args.cluster, n, secrets.token_hex(32)) for n in args.nodes + [OPERATOR]}
+    files = dict({n + ".key": text for n, text in lines.items()}, **{"witness.keys": "".join(lines.values())})
+    for name in files:
+        if os.path.lexists(os.path.join(directory, name)):
+            die("%s exists in %s. Nothing written" % (name, directory), 1)
+    for name in sorted(files):
+        write_durable(os.path.join(directory, name), files[name])
+    say("wrote to %s:" % directory)
+    say("  witness.keys    for the witness only")
+    for n in args.nodes:
+        say("  %-15s for server %s only" % (n + ".key", n))
+    say("  operator.key    for the people who may run init, switch and force")
+    say("Move each file to its machine over a private channel, keep mode 0600, and delete the copies here.")
+    return 0
+
+
+def describe(name, b, record):
+    """What one node last reported, in one line."""
+    if not b:
+        return "never heard since the witness started"
+    text = "%s, %s keys, process %s, offset %s, applied generation %d, %s, %.1f s ago" % (
+        b["role"] or "Valkey does not answer", "?" if b["keys"] is None else b["keys"], (b["run"] or "?")[:8],
+        "?" if b["offset"] is None else b["offset"],
+        b["applied"], "automatic" if b["automatic"] else "observe only", b["age"])
+    if b["closed"]:
+        text += ", closed to clients"
+    if b["holds"] and (not record or record.primary != name):
+        text += ", may hold data of its own"
+    return text
+
+
+def two_primaries(nodes, record):
+    """During a planned switch the two reports can be from before and after the handover."""
+    return ((not record or record.mode != "SWITCHING")
+            and len(nodes) == 2 and all(b and b["role"] == "primary" and b["age"] <= BEAT_FRESH for b in nodes.values()))
+
+
+def compare_reports(nodes, record):
+    """What both nodes report, against the record: (reasons, whether only a person can make one of them the primary)."""
+    fresh = {n: b for n, b in nodes.items() if b and b["age"] <= BEAT_FRESH and b["run"]}
+    reasons = ["record_conflict" for b in fresh.values() if b["conflict"]]
+    if not record:
+        return reasons, False
+    for n, b in fresh.items():
+        first = n == record.primary
+        if first and record.mode != "SWITCHING" and (b["role"], b["run"]) != ("primary", record.primary_run):
+            reasons.append("no_primary")
+        if not first and record.mode == "PAIR" and b["run"] != record.replica_run:
+            reasons.append("replica_restarted")
+        if b["closed"] and (first or record.mode == "PAIR"):
+            reasons.append("closed_to_clients")
+    known = {(record.primary, record.primary_run)} | ({(n, record.replica_run) for n in nodes if n != record.primary}
+                                                      if record.replica_run else set())
+    stuck = len(fresh) == 2 and not any((n, b["run"]) in known for n, b in fresh.items())
+    return reasons + ["no_primary"] * stuck, stuck
+
+
+def cmd_status(args):
+    r = operator_call(operator_client(args, None), "state")
+    record = make_record(r["record"]) if r["record"] else None
+    reasons = [r["problem"]] if r["problem"] else []
+    if not record or record.mode != "PAIR":
+        reasons.append("not_paired")
+    for name, b in r["nodes"].items():
+        if not b or b["age"] > BEAT_FRESH:
+            reasons.append("node_silent")
+        elif not b["automatic"]:
+            reasons.append("observe_only")
+        elif not b["role"]:
+            reasons.append("node_unavailable")
+        if b:
+            reasons += b["faults"]
+    if two_primaries(r["nodes"], record):
+        reasons.append("two_primaries")
+    more, stuck = compare_reports(r["nodes"], record)
+    reasons += more
+    healthy = not reasons
+    if args.json:
+        say(json.dumps({"schema": 1, "tool": "duetwitness", "healthy": healthy, "record": r["record"],
+                        "nodes": r["nodes"], "reasons": sorted(set(reasons))}, sort_keys=True))
+        return 0 if healthy else 1
+    say("%-10s %s%s" % ("record", show(record), "   <-- %s" % explain(r["problem"]) if r["problem"] else ""))
+    meaning = {"PAIR": "a replica that was not restarted may take over", "SOLO": "no failover possible now",
+               "SWITCHING": "a planned switch is under way. Neither node may take over"}
+    if record:
+        say("%-10s %s" % ("", meaning[record.mode]))
+    for name, b in sorted(r["nodes"].items()):
+        say("%-10s %s" % (name, describe(name, b, record)))
+        for f in b["faults"] if b else []:
+            say("%-10s no failover to this node. %s" % ("", explain(f)))
+        if b and b["conflict"]:
+            say("%-10s %s" % ("", explain("record_conflict")))
+    if two_primaries(r["nodes"], record):
+        say("%-10s %s" % ("", explain("two_primaries")))
+    if stuck:
+        say("%-10s no node accepts writes, and none of the recorded server processes is left. A person has to decide, see "
+            "`duetwitness force`" % "")
+    say("HEALTHY" if healthy else "DEGRADED " + " ".join(sorted(set(reasons))))
+    return 0 if healthy else 1
+
+
+def finished(r, text):
+    if not r["done"]:
+        say("REFUSED: %s" % explain(r["reason"]))
+        return 1
+    say(text % show(make_record(r["record"])))
+    return 0
+
+
+def show_nodes(r):
+    record = make_record(r["record"]) if r["record"] else None
+    say("%-10s %s" % ("record", show(record)))
+    for name, b in sorted(r["nodes"].items()):
+        say("%-10s %s" % (name, describe(name, b, record)))
+
+
+def cmd_init(args):
+    client = operator_client(args)
+    if args.peer_fenced is not None and not valid_incident(args.peer_fenced):
+        die(INCIDENT)
+    r = operator_call(client, "init", node=args.primary, accept_data_loss=args.accept_data_loss, incident=args.peer_fenced)
+    if not r["done"]:
+        show_nodes(r)
+    return finished(r, "recorded %s. The agents take it from here, see `duetwitness status`")
+
+
+def cmd_force(args):
+    client = operator_client(args)
+    if args.peer_fenced is not None and not valid_incident(args.peer_fenced):
+        die(INCIDENT)
+    r = operator_call(client, "state")
+    record, b = r["record"], r["nodes"].get(args.node)
+    if not record:
+        die(explain(r["problem"]), 1)
+    if not b:
+        die("the witness has not heard from node %s" % args.node, 1)
+    if not args.accept_data_loss or not args.peer_fenced:
+        show_nodes(r)
+        say("Nothing changed. `force` makes node %s the primary with the data it has. Writes that only the other "
+            "node has are lost." % args.node)
+        say("After a restart the offsets start again and do not compare. Look at the data itself, see docs/witness.md.")
+        say("Isolate the other node first. Then add --peer-fenced RECORD --accept-data-loss.")
+        return 1
+    r = operator_call(client, "force", record["gen"], node=args.node, run=b["run"], incident=args.peer_fenced,
+                      accept_data_loss=True)
+    return finished(r, "recorded %s. The node becomes the primary after its waiting time")
+
+
+def cmd_switch(args):
+    client = operator_client(args)
+    r = operator_call(client, "state")
+    if not r["record"]:
+        die(explain(r["problem"]), 1)
+    before = make_record(r["record"])
+    quiet = [n for n, b in r["nodes"].items() if not b or b["age"] > BEAT_FRESH or not b["automatic"] or not b["role"]]
+    if before.mode != "PAIR" or quiet:
+        say("REFUSED: a switch needs PAIR and two agents that report. See `duetwitness status`")
+        return 1
+    r = operator_call(client, "switch", before.gen)
+    if not r["done"]:
+        return finished(r, "")
+    t0, now = time.monotonic(), make_record(r["record"])
+    while time.monotonic() - t0 < args.timeout:
+        time.sleep(0.2)
+        r = operator_call(client, "state")
+        now = make_record(r["record"]) if r["record"] else None
+        if now and now.gen > before.gen + 1:
+            if now.primary == before.primary:
+                say("NOT SWITCHED: the handover was given up, %s" % show(now))
+                return 1
+            say("switched in %.1f s, %s" % (time.monotonic() - t0, show(now)))
+            return 0
+    say("NOT FINISHED after %g s: %s. Neither node may take over now, and writes are refused. It ends by itself when both "
+        "nodes, their agents and the link between them are up, also after a restart of one of them. If a node or the link "
+        "stays down, use `duetwitness force` with a node that is up."
+        % (args.timeout, show(now) if now else "no record"))
+    return 1
+
+
+def cmd_rejoin(args):
+    """`valkeyduet rejoin` with its snapshot, once the record says that the other node is the primary."""
+    cluster, name, _ = own_key(args.key_file, operator=False)
+    vk = load_valkeyduet()
+    path = os.path.join(private_directory(args.state or "~/.local/state/duetwitness/%s-%s" % (cluster, name)), "state.json")
+    try:
+        with open(path) as f:
+            record = make_record(json.load(f)["record"])
+    except (OSError, ValueError, KeyError, TypeError):
+        die("no applied record in %s. Start the agent of this node first" % path, 1)
+    if record.primary == name or record.mode == "SWITCHING":
+        die("the record in %s is %s. Only a node that is not the recorded primary can rejoin. --state has to be the same as "
+            "for `node`" % (path, show(record)), 1)
+    try:
+        me, peer = vk.facts(args, "local"), vk.facts(args, "peer")
+        if me["role"] != "replica":
+            die("this node still runs as a primary. Its agent has to apply the record first", 1)
+        if peer["run_id"] != record.primary_run:
+            die("the other node is not the server process of the record in %s, %s. See `duetwitness status`. --state has to "
+                "be the same as for `node`" % (path, show(record)), 1)
+        args.under_witness = True
+        with vk.operation_lock(args.name):
+            code = vk.cmd_rejoin(args)
+    except vk.VkError as e:
+        die(str(e), 1)
+    if code == 0:
+        say("The agents make this node eligible again. `duetwitness status` shows PAIR when it is.")
+    return code
+
+
+def positive(text):
+    value = float(text)
+    if not math.isfinite(value) or not 0 < value <= 3600:
+        raise argparse.ArgumentTypeError("expected seconds, more than 0")
+    return value
+
+
+def count(text):
+    if not re.fullmatch("[0-9]{1,18}", text):
+        raise argparse.ArgumentTypeError("expected a nonnegative integer of at most 18 digits")
+    return int(text)
+
+
+def main():
+    ap = argparse.ArgumentParser(prog="duetwitness", description=__doc__.split("\n\n")[0] + " EXPERIMENTAL.")
+    ap.add_argument("--version", action="version", version="duetwitness " + VERSION)
+    sub = ap.add_subparsers(dest="cmd")
+    rt = os.environ.get("VALKEYDUET_RUNTIME") or ("podman" if shutil.which("podman") else "docker")
+
+    def remote(p, key, where=address):
+        p.add_argument("--witness", type=where, required=True, metavar="HOST:PORT",
+                       help="%s of the witness" % ("address" if where is address else "IP address"))
+        p.add_argument("--key-file", required=True, metavar="FILE", help=key)
+
+    def container(p):
+        p.add_argument("--name", default="valkeyduet", help="container name (default: valkeyduet)")
+        p.add_argument("--runtime", default=rt, choices=["podman", "docker"],
+                       help="default: $VALKEYDUET_RUNTIME, else podman if installed, else docker")
+        p.add_argument("--state", metavar="DIR", help="private directory of the agent "
+                                                      "(default: ~/.local/state/duetwitness/CLUSTER-NODE)")
+
+    p = sub.add_parser("keygen", help="make the keys of one cluster: two nodes and the operator")
+    p.add_argument("--cluster", required=True, help="a name for the pair")
+    p.add_argument("--nodes", nargs=2, default=["a", "b"], metavar="NAME", help="names of the two nodes (default: a b)")
+    p.add_argument("--out", required=True, metavar="DIR", help="private directory for the four files")
+    p.set_defaults(fn=cmd_keygen)
+
+    p = sub.add_parser("witness", help="the arbiter. Runs on a third machine, never on a data server")
+    p.add_argument("--keys", required=True, metavar="FILE", help="witness.keys, one or more clusters")
+    p.add_argument("--state", default="~/.local/state/duetwitness/witness", metavar="DIR",
+                   help="private directory for the records (default: ~/.local/state/duetwitness/witness)")
+    p.add_argument("--listen", type=address, default="127.0.0.1:8010", metavar="HOST:PORT",
+                   help="one address to answer on (default 127.0.0.1:8010)")
+    p.set_defaults(fn=cmd_witness)
+
+    p = sub.add_parser("node", help="the agent beside one Valkey node. Observes unless told otherwise")
+    remote(p, "key of this node", numeric_address)
+    container(p)
+    p.add_argument("--experimental-automatic", dest="automatic", action="store_true",
+                   help="change roles automatically. Experimental. Without it the agent only logs what it would do")
+    p.add_argument("--listen", type=address, default="127.0.0.1:8009", metavar="HOST:PORT",
+                   help="address for /primary, /replica, /health and /state (default 127.0.0.1:8009). There is no login")
+    p.add_argument("--interval", type=positive, default=1, metavar="S", help="seconds between looks (default 1)")
+    p.add_argument("--solo-after", type=positive, default=3, metavar="S",
+                   help="a primary without word from its replica asks to go on alone after this (default 3)")
+    p.add_argument("--failover-after", type=positive, default=5, metavar="S",
+                   help="a replica without word from its primary asks to take over after this (default 5)")
+    p.add_argument("--wait", type=positive, default=10, metavar="S",
+                   help="seconds between the detachment of the replica and its promotion (default 10). At least 3 more "
+                        "than --max-lag of the other node")
+    p.add_argument("--cut-after", type=positive, default=5, metavar="S",
+                   help="a primary without word from replica and witness cuts off its clients after this (default 5)")
+    p.add_argument("--max-lag-bytes", type=count, default=None, metavar="N",
+                   help="no failover when the last known gap is above this, bytes. Also for /replica (no limit by default)")
+    p.set_defaults(fn=cmd_node)
+
+    p = sub.add_parser("status", help="the record and what both nodes last reported")
+    remote(p, "operator key or the key of a node")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(fn=cmd_status)
+
+    p = sub.add_parser("init", help="write the first record, or a new one after the witness lost its file")
+    remote(p, "operator key")
+    p.add_argument("--primary", required=True, metavar="NODE", help="the node whose data counts")
+    p.add_argument("--accept-data-loss", action="store_true",
+                   help="required when neither node of a used pair is a primary, or when the other node is silent")
+    p.add_argument("--peer-fenced", metavar="RECORD",
+                   help="go on although the other node is silent. Attest that it is isolated, giving the incident or change ID")
+    p.set_defaults(fn=cmd_init)
+
+    p = sub.add_parser("switch", help="planned change of roles")
+    remote(p, "operator key")
+    p.add_argument("--timeout", type=positive, default=30, metavar="S", help="seconds to wait for the end (default 30)")
+    p.set_defaults(fn=cmd_switch)
+
+    p = sub.add_parser("force", help="make a node the primary although the record does not allow it (can lose writes)")
+    remote(p, "operator key")
+    p.add_argument("--node", required=True, help="the new primary")
+    p.add_argument("--peer-fenced", metavar="RECORD",
+                   help="attest that the other node is isolated, giving the incident or change ID "
+                        "(letters, digits and . _ / -)")
+    p.add_argument("--accept-data-loss", action="store_true", help="required")
+    p.set_defaults(fn=cmd_force)
+
+    p = sub.add_parser("rejoin", help="on the server of an old primary: keep a snapshot, then follow the new primary")
+    p.add_argument("--key-file", required=True, metavar="FILE", help="key of this node")
+    container(p)
+    p.add_argument("--yes", action="store_true", help="do it. Without this the command only shows what would be lost")
+    p.add_argument("--no-diff", action="store_true", help="skip the key by key comparison")
+    p.add_argument("--limit", type=int, default=10, help="keys to print (default 10)")
+    p.add_argument("--wait", type=positive, default=120, help="seconds to wait for the snapshot and the link (default 120)")
+    p.set_defaults(fn=cmd_rejoin, ignore_ttl=False)
+
+    args = ap.parse_args()
+    if not args.cmd:
+        ap.print_help()
+        return 2
+    if hasattr(args, "name") and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", args.name):
+        ap.error("--name must be a container name")
+    try:
+        return args.fn(args)
+    except FileNotFoundError as e:
+        die("%s not found" % (e.filename or "container runtime"))
+    except KeyboardInterrupt:
+        return 130
+
+
+if __name__ == "__main__":
+    sys.exit(main())
