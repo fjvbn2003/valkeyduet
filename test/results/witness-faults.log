@@ -1,0 +1,631 @@
+== test/witness-faults.py f13-flap/link:1
+witness faults: Docker version 29.7.2, build a7dcaa6, image valkey/valkey:9.2, 2026-12-25T18:33:31Z
+# tool: duetwitness 0.1.0, python 3.9.6
+# host: Darwin 25.5.0 arm64, 10 CPUs
+# runtime: engine 29.7.2, Docker Desktop, kernel 7.0.12-linuxkit, 10 CPUs, 8319504384 B memory
+# image id sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91 linux/arm64
+# other containers running when this rig started: 4
+ok   f13-flap/link run 1, 3654 s: confirmed 16763 missing 0, plain 45771 lost 0, unknown 0, both 0 ms , gap 177 ms, load 8.5, late 132 ms, +3.2 3 SOLO(a); +34.2 4 PAIR(a); +63.2 5 SOLO(a); +96.2 6 PAIR(a); +124.2 7 SOLO(a); +156.2 8 PAIR(a); +186.3 9 SOLO(a); +219.3 10 PAIR(a); +247.3 11 SOLO(a); +279.4 12 PAIR(a); +308.3 13 SOLO(a); +339.3 14 PAIR(a); +369.4 15 SOLO(a); +402.4 16 PAIR(a); +430.4 17 SOLO(a); +462.5 18 PAIR(a); +490.5 19 SOLO(a); +522.5 20 PAIR(a); +551.5 21 SOLO(a); +584.5 22 PAIR(a); +612.5 23 SOLO(a); +644.5 24 PAIR(a); +673.5 25 SOLO(a); +705.5 26 PAIR(a); +734.5 27 SOLO(a); +766.6 28 PAIR(a); +794.5 29 SOLO(a); +826.6 30 PAIR(a); +855.6 31 SOLO(a); +886.6 32 PAIR(a); +916.6 33 SOLO(a); +948.6 34 PAIR(a); +977.6 35 SOLO(a); +1009.6 36 PAIR(a); +1038.7 37 SOLO(a); +1070.7 38 PAIR(a); +1099.7 39 SOLO(a); +1130.7 40 PAIR(a); +1160.7 41 SOLO(a); +1192.7 42 PAIR(a); +1221.7 43 SOLO(a); +1253.7 44 PAIR(a); +1282.7 45 SOLO(a); +1313.8 46 PAIR(a); +1342.9 47 SOLO(a); +1374.9 48 PAIR(a); +1403.9 49 SOLO(a); +1435.9 50 PAIR(a); +1464.9 51 SOLO(a); +1495.9 52 PAIR(a); +1525.9 53 SOLO(a); +1557.9 54 PAIR(a); +1586.9 55 SOLO(a); +1617.9 56 PAIR(a); +1647.0 57 SOLO(a); +1679.0 58 PAIR(a); +1708.0 59 SOLO(a); +1739.0 60 PAIR(a); +1768.0 61 SOLO(a); +1800.0 62 PAIR(a); +1829.0 63 SOLO(a); +1862.0 64 PAIR(a); +1890.0 65 SOLO(a); +1922.1 66 PAIR(a); +1951.1 67 SOLO(a); +1983.1 68 PAIR(a); +2011.2 69 SOLO(a); +2043.2 70 PAIR(a); +2072.2 71 SOLO(a); +2105.3 72 PAIR(a); +2133.3 73 SOLO(a); +2165.3 74 PAIR(a); +2194.3 75 SOLO(a); +2226.3 76 PAIR(a); +2254.3 77 SOLO(a); +2286.3 78 PAIR(a); +2315.3 79 SOLO(a); +2348.3 80 PAIR(a); +2376.3 81 SOLO(a); +2408.3 82 PAIR(a); +2437.4 83 SOLO(a); +2470.4 84 PAIR(a); +2497.4 85 SOLO(a); +2529.4 86 PAIR(a); +2558.4 87 SOLO(a); +2590.4 88 PAIR(a); +2619.4 89 SOLO(a); +2650.4 90 PAIR(a); +2680.4 91 SOLO(a); +2713.4 92 PAIR(a); +2740.4 93 SOLO(a); +2772.4 94 PAIR(a); +2801.4 95 SOLO(a); +2833.4 96 PAIR(a); +2861.4 97 SOLO(a); +2892.5 98 PAIR(a); +2922.5 99 SOLO(a); +2954.5 100 PAIR(a); +2983.6 101 SOLO(a); +3015.5 102 PAIR(a); +3043.5 103 SOLO(a); +3076.5 104 PAIR(a); +3104.5 105 SOLO(a); +3135.5 106 PAIR(a); +3164.5 107 SOLO(a); +3197.5 108 PAIR(a); +3225.5 109 SOLO(a); +3257.5 110 PAIR(a); +3286.6 111 SOLO(a); +3318.6 112 PAIR(a); +3346.6 113 SOLO(a); +3378.6 114 PAIR(a); +3407.6 115 SOLO(a); +3438.6 116 PAIR(a); +3467.6 117 SOLO(a); +3499.6 118 PAIR(a); +3528.6 119 SOLO(a); +3560.6 120 PAIR(a); +3589.6 121 SOLO(a); +3621.6 122 PAIR(a); no person cuts=60
+1 runs, 0 failed
+== test/witness-faults.py f13-flap/witness-links:1
+witness faults: Docker version 29.7.2, build a7dcaa6, image valkey/valkey:9.2, 2026-12-25T18:33:32Z
+# tool: duetwitness 0.1.0, python 3.9.6
+# host: Darwin 25.5.0 arm64, 10 CPUs
+# runtime: engine 29.7.2, Docker Desktop, kernel 7.0.12-linuxkit, 10 CPUs, 8319504384 B memory
+# image id sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91 linux/arm64
+# other containers running when this rig started: 4
+ok   f13-flap/witness-links run 1, 3655 s: confirmed 36417 missing 0, plain 36415 lost 0, unknown 0, both 0 ms , gap 222 ms, load 8.7, late 81 ms, ; no person cuts=60
+1 runs, 0 failed
+== test/witness-faults.py f10/stale-only:20
+witness faults: Docker version 29.7.2, build a7dcaa6, image valkey/valkey:9.2, 2026-12-25T18:33:31Z
+# tool: duetwitness 0.1.0, python 3.9.6
+# host: Darwin 25.5.0 arm64, 10 CPUs
+# runtime: engine 29.7.2, Docker Desktop, kernel 7.0.12-linuxkit, 10 CPUs, 8319504384 B memory
+# image id sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91 linux/arm64
+# other containers running when this rig started: 4
+ok   f10/stale-only run 1, 58 s: confirmed 324 missing 0, plain 6365 lost 2826, unknown 1, both 10336 ms {"a": 1071, "b": 1070}, gap 28 ms, load 7.5, late 23 ms, 3 SOLO(b); no person split=True primary_200=b primary_200_after_force=b init_answer=REFUSED: both nodes are running as primaries. Decide which data counts, then use `duetwitness force` frozen=True
+ok   f10/stale-only run 2, 59 s: confirmed 269 missing 0, plain 6312 lost 2877, unknown 1, both 10220 ms {"a": 1054, "b": 1052}, gap 46 ms, load 12.0, late 43 ms, 3 SOLO(b); no person split=True primary_200=b primary_200_after_force=b init_answer=REFUSED: both nodes are running as primaries. Decide which data counts, then use `duetwitness force` frozen=True
+ok   f10/stale-only run 3, 59 s: confirmed 259 missing 0, plain 6285 lost 2846, unknown 1, both 10717 ms {"a": 1062, "b": 1077}, gap 56 ms, load 13.1, late 62 ms, 3 SOLO(b); no person split=True primary_200=b primary_200_after_force=b init_answer=REFUSED: both nodes are running as primaries. Decide which data counts, then use `duetwitness force` frozen=True
+ok   f10/stale-only run 4, 61 s: confirmed 389 missing 0, plain 6478 lost 2940, unknown 1, both 10385 ms {"a": 1027, "b": 1031}, gap 64 ms, load 16.6, late 36 ms, 3 SOLO(b); no person split=True primary_200=b primary_200_after_force=b init_answer=REFUSED: both nodes are running as primaries. Decide which data counts, then use `duetwitness force` frozen=True
+ok   f10/stale-only run 5, 60 s: confirmed 327 missing 0, plain 6392 lost 2931, unknown 1, both 10584 ms {"a": 1043, "b": 1055}, gap 52 ms, load 15.0, late 73 ms, 3 SOLO(b); no person split=True primary_200=b primary_200_after_force=b init_answer=REFUSED: both nodes are running as primaries. Decide which data counts, then use `duetwitness force` frozen=True
+ok   f10/stale-only run 6, 59 s: confirmed 336 missing 0, plain 6389 lost 2913, unknown 1, both 10521 ms {"a": 1068, "b": 1066}, gap 45 ms, load 13.6, late 28 ms, 3 SOLO(b); no person split=True primary_200=b primary_200_after_force=b init_answer=REFUSED: both nodes are running as primaries. Decide which data counts, then use `duetwitness force` frozen=True
+ok   f10/stale-only run 7, 59 s: confirmed 252 missing 0, plain 6331 lost 2899, unknown 1, both 10419 ms {"a": 1073, "b": 1069}, gap 46 ms, load 14.5, late 44 ms, 3 SOLO(b); no person split=True primary_200=b primary_200_after_force=b init_answer=REFUSED: both nodes are running as primaries. Decide which data counts, then use `duetwitness force` frozen=True
+ok   f10/stale-only run 8, 59 s: confirmed 322 missing 0, plain 6326 lost 2869, unknown 1, both 10117 ms {"a": 1048, "b": 1047}, gap 45 ms, load 13.6, late 34 ms, 3 SOLO(b); no person split=True primary_200=b primary_200_after_force=b init_answer=REFUSED: both nodes are running as primaries. Decide which data counts, then use `duetwitness force` frozen=True
+ok   f10/stale-only run 9, 59 s: confirmed 327 missing 0, plain 6454 lost 2952, unknown 1, both 10602 ms {"a": 1098, "b": 1100}, gap 33 ms, load 10.9, late 30 ms, 3 SOLO(b); no person split=True primary_200=b primary_200_after_force=b init_answer=REFUSED: both nodes are running as primaries. Decide which data counts, then use `duetwitness force` frozen=True
+ok   f10/stale-only run 10, 58 s: confirmed 334 missing 0, plain 6372 lost 2824, unknown 1, both 11049 ms {"a": 1143, "b": 1145}, gap 41 ms, load 12.1, late 28 ms, 3 SOLO(b); no person split=True primary_200=b primary_200_after_force=b init_answer=REFUSED: both nodes are running as primaries. Decide which data counts, then use `duetwitness force` frozen=True
+ok   f10/stale-only run 11, 58 s: confirmed 302 missing 0, plain 6319 lost 2860, unknown 1, both 10494 ms {"a": 1086, "b": 1087}, gap 35 ms, load 11.3, late 19 ms, 3 SOLO(b); no person split=True primary_200=b primary_200_after_force=b init_answer=REFUSED: both nodes are running as primaries. Decide which data counts, then use `duetwitness force` frozen=True
+ok   f10/stale-only run 12, 59 s: confirmed 294 missing 0, plain 6442 lost 2947, unknown 1, both 10804 ms {"a": 1109, "b": 1110}, gap 34 ms, load 14.3, late 24 ms, 3 SOLO(b); no person split=True primary_200=b primary_200_after_force=b init_answer=REFUSED: both nodes are running as primaries. Decide which data counts, then use `duetwitness force` frozen=True
+ok   f10/stale-only run 13, 58 s: confirmed 256 missing 0, plain 6281 lost 2865, unknown 1, both 10471 ms {"a": 1079, "b": 1081}, gap 59 ms, load 13.6, late 50 ms, 3 SOLO(b); no person split=True primary_200=b primary_200_after_force=b init_answer=REFUSED: both nodes are running as primaries. Decide which data counts, then use `duetwitness force` frozen=True
+ok   f10/stale-only run 14, 60 s: confirmed 279 missing 0, plain 6365 lost 2927, unknown 1, both 10004 ms {"a": 1025, "b": 1028}, gap 49 ms, load 16.4, late 30 ms, 3 SOLO(b); no person split=True primary_200=b primary_200_after_force=b init_answer=REFUSED: both nodes are running as primaries. Decide which data counts, then use `duetwitness force` frozen=True
+ok   f10/stale-only run 15, 60 s: confirmed 346 missing 0, plain 6351 lost 2859, unknown 1, both 9996 ms {"a": 1022, "b": 1023}, gap 78 ms, load 16.2, late 36 ms, 3 SOLO(b); no person split=True primary_200=b primary_200_after_force=b init_answer=REFUSED: both nodes are running as primaries. Decide which data counts, then use `duetwitness force` frozen=True
+ok   f10/stale-only run 16, 59 s: confirmed 319 missing 0, plain 6365 lost 2901, unknown 1, both 10090 ms {"a": 1036, "b": 1037}, gap 82 ms, load 13.1, late 38 ms, 3 SOLO(b); no person split=True primary_200=b primary_200_after_force=b init_answer=REFUSED: both nodes are running as primaries. Decide which data counts, then use `duetwitness force` frozen=True
+ok   f10/stale-only run 17, 58 s: confirmed 280 missing 0, plain 6294 lost 2848, unknown 1, both 10388 ms {"a": 1060, "b": 1059}, gap 26 ms, load 12.6, late 25 ms, 3 SOLO(b); no person split=True primary_200=b primary_200_after_force=b init_answer=REFUSED: both nodes are running as primaries. Decide which data counts, then use `duetwitness force` frozen=True
+ok   f10/stale-only run 18, 59 s: confirmed 279 missing 0, plain 6395 lost 2962, unknown 1, both 10619 ms {"a": 1090, "b": 1076}, gap 49 ms, load 11.3, late 34 ms, 3 SOLO(b); no person split=True primary_200=b primary_200_after_force=b init_answer=REFUSED: both nodes are running as primaries. Decide which data counts, then use `duetwitness force` frozen=True
+ok   f10/stale-only run 19, 59 s: confirmed 315 missing 0, plain 6344 lost 2937, unknown 1, both 9961 ms {"a": 1030, "b": 1028}, gap 42 ms, load 14.4, late 27 ms, 3 SOLO(b); no person split=True primary_200=b primary_200_after_force=b init_answer=REFUSED: both nodes are running as primaries. Decide which data counts, then use `duetwitness force` frozen=True
+ok   f10/stale-only run 20, 59 s: confirmed 279 missing 0, plain 6336 lost 2880, unknown 1, both 10460 ms {"a": 1080, "b": 1078}, gap 43 ms, load 16.3, late 107 ms, 3 SOLO(b); no person split=True primary_200=b primary_200_after_force=b init_answer=REFUSED: both nodes are running as primaries. Decide which data counts, then use `duetwitness force` frozen=True
+20 runs, 0 failed
+== test/witness-faults.py f4/isolated:20
+witness faults: Docker version 29.7.2, build a7dcaa6, image valkey/valkey:9.2, 2026-12-25T18:33:32Z
+# tool: duetwitness 0.1.0, python 3.9.6
+# host: Darwin 25.5.0 arm64, 10 CPUs
+# runtime: engine 29.7.2, Docker Desktop, kernel 7.0.12-linuxkit, 10 CPUs, 8319504384 B memory
+# image id sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91 linux/arm64
+# other containers running when this rig started: 4
+ok   f4/isolated run 1, 95 s: confirmed 683 missing 0, plain 8453 lost 460, unknown 1, both 0 ms , gap 10239 ms, load 11.4, late 19 ms, +4.9 3 SOLO(b); +88.0 4 PAIR(b); rejoin a took_over=True primary_200=b
+ok   f4/isolated run 2, 95 s: confirmed 454 missing 0, plain 8335 lost 461, unknown 1, both 0 ms , gap 10900 ms, load 12.5, late 43 ms, +5.7 5 SOLO(a); +88.8 6 PAIR(a); rejoin b took_over=True primary_200=a
+ok   f4/isolated run 3, 96 s: confirmed 491 missing 0, plain 8515 lost 593, unknown 1, both 0 ms , gap 9064 ms, load 16.9, late 58 ms, +5.5 7 SOLO(b); +89.6 8 PAIR(b); rejoin a took_over=True primary_200=b
+ok   f4/isolated run 4, 96 s: confirmed 548 missing 0, plain 8528 lost 593, unknown 1, both 0 ms , gap 9868 ms, load 16.5, late 73 ms, +6.4 9 SOLO(a); +89.3 10 PAIR(a); rejoin b took_over=True primary_200=a
+ok   f4/isolated run 5, 94 s: confirmed 510 missing 0, plain 8338 lost 595, unknown 1, both 0 ms , gap 9948 ms, load 13.9, late 46 ms, +6.2 11 SOLO(b); +87.1 12 PAIR(b); rejoin a took_over=True primary_200=b
+ok   f4/isolated run 6, 94 s: confirmed 460 missing 0, plain 8385 lost 614, unknown 1, both 0 ms , gap 9572 ms, load 14.5, late 28 ms, +5.8 13 SOLO(a); +87.7 14 PAIR(a); rejoin b took_over=True primary_200=a
+ok   f4/isolated run 7, 94 s: confirmed 532 missing 0, plain 8437 lost 611, unknown 1, both 0 ms , gap 9225 ms, load 13.8, late 50 ms, +5.5 15 SOLO(b); +86.9 16 PAIR(b); rejoin a took_over=True primary_200=b
+ok   f4/isolated run 8, 94 s: confirmed 464 missing 0, plain 8511 lost 610, unknown 1, both 0 ms , gap 9156 ms, load 11.9, late 48 ms, +5.5 17 SOLO(a); +88.0 18 PAIR(a); rejoin b took_over=True primary_200=a
+ok   f4/isolated run 9, 95 s: confirmed 487 missing 0, plain 8503 lost 600, unknown 1, both 0 ms , gap 9678 ms, load 13.0, late 32 ms, +6.1 19 SOLO(b); +88.3 20 PAIR(b); rejoin a took_over=True primary_200=b
+ok   f4/isolated run 10, 95 s: confirmed 504 missing 0, plain 8452 lost 588, unknown 1, both 0 ms , gap 9648 ms, load 15.2, late 41 ms, +5.9 21 SOLO(a); +88.1 22 PAIR(a); rejoin b took_over=True primary_200=a
+ok   f4/isolated run 11, 93 s: confirmed 420 missing 0, plain 8359 lost 620, unknown 1, both 0 ms , gap 9280 ms, load 15.0, late 45 ms, +5.6 23 SOLO(b); +87.5 24 PAIR(b); rejoin a took_over=True primary_200=b
+ok   f4/isolated run 12, 96 s: confirmed 500 missing 0, plain 8494 lost 611, unknown 1, both 0 ms , gap 9883 ms, load 15.3, late 92 ms, +6.3 25 SOLO(a); +89.0 26 PAIR(a); rejoin b took_over=True primary_200=a
+ok   f4/isolated run 13, 95 s: confirmed 490 missing 0, plain 8464 lost 603, unknown 1, both 0 ms , gap 9390 ms, load 16.6, late 38 ms, +5.7 27 SOLO(b); +88.9 28 PAIR(b); rejoin a took_over=True primary_200=b
+ok   f4/isolated run 14, 95 s: confirmed 508 missing 0, plain 8457 lost 578, unknown 1, both 0 ms , gap 9400 ms, load 15.7, late 38 ms, +5.9 29 SOLO(a); +88.2 30 PAIR(a); rejoin b took_over=True primary_200=a
+ok   f4/isolated run 15, 94 s: confirmed 470 missing 0, plain 8427 lost 607, unknown 1, both 0 ms , gap 9281 ms, load 13.6, late 81 ms, +5.6 31 SOLO(b); +87.6 32 PAIR(b); rejoin a took_over=True primary_200=b
+ok   f4/isolated run 16, 94 s: confirmed 446 missing 0, plain 8486 lost 609, unknown 1, both 0 ms , gap 9035 ms, load 12.0, late 64 ms, +5.3 33 SOLO(a); +88.0 34 PAIR(a); rejoin b took_over=True primary_200=a
+ok   f4/isolated run 17, 94 s: confirmed 518 missing 0, plain 8375 lost 609, unknown 1, both 0 ms , gap 9700 ms, load 14.7, late 34 ms, +6.0 35 SOLO(b); +87.8 36 PAIR(b); rejoin a took_over=True primary_200=b
+ok   f4/isolated run 18, 95 s: confirmed 513 missing 0, plain 8462 lost 616, unknown 1, both 0 ms , gap 9470 ms, load 15.8, late 76 ms, +5.7 37 SOLO(a); +88.5 38 PAIR(a); rejoin b took_over=True primary_200=a
+ok   f4/isolated run 19, 95 s: confirmed 448 missing 0, plain 8463 lost 577, unknown 1, both 0 ms , gap 8992 ms, load 20.4, late 81 ms, +5.3 39 SOLO(b); +89.2 40 PAIR(b); rejoin a took_over=True primary_200=b
+ok   f4/isolated run 20, 94 s: confirmed 468 missing 0, plain 8321 lost 580, unknown 1, both 0 ms , gap 9546 ms, load 17.0, late 38 ms, +5.8 41 SOLO(a); +87.5 42 PAIR(a); rejoin b took_over=True primary_200=a
+20 runs, 0 failed
+== test/witness-faults.py f4/link-cut:20
+witness faults: Docker version 29.7.2, build a7dcaa6, image valkey/valkey:9.2, 2026-12-25T18:33:31Z
+# tool: duetwitness 0.1.0, python 3.9.6
+# host: Darwin 25.5.0 arm64, 10 CPUs
+# runtime: engine 29.7.2, Docker Desktop, kernel 7.0.12-linuxkit, 10 CPUs, 8319504384 B memory
+# image id sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91 linux/arm64
+# other containers running when this rig started: 4
+ok   f4/link-cut run 1, 90 s: confirmed 621 missing 0, plain 8975 lost 0, unknown 0, both 0 ms , gap 45 ms, load 10.2, late 75 ms, +3.2 3 SOLO(a); +82.2 4 PAIR(a); no person primary_200=a
+ok   f4/link-cut run 2, 90 s: confirmed 619 missing 0, plain 8982 lost 0, unknown 0, both 0 ms , gap 58 ms, load 12.7, late 40 ms, +3.2 5 SOLO(a); +82.8 6 PAIR(a); no person primary_200=a
+ok   f4/link-cut run 3, 93 s: confirmed 643 missing 0, plain 9145 lost 0, unknown 0, both 0 ms , gap 57 ms, load 14.7, late 32 ms, +3.4 7 SOLO(a); +85.4 8 PAIR(a); no person primary_200=a
+ok   f4/link-cut run 4, 93 s: confirmed 664 missing 0, plain 9107 lost 0, unknown 0, both 0 ms , gap 286 ms, load 16.2, late 74 ms, +3.6 9 SOLO(a); +85.4 10 PAIR(a); no person primary_200=a
+ok   f4/link-cut run 5, 91 s: confirmed 672 missing 0, plain 9048 lost 0, unknown 0, both 0 ms , gap 83 ms, load 14.3, late 68 ms, +3.2 11 SOLO(a); +82.8 12 PAIR(a); no person primary_200=a
+ok   f4/link-cut run 6, 90 s: confirmed 540 missing 0, plain 8992 lost 0, unknown 0, both 0 ms , gap 53 ms, load 13.8, late 29 ms, +3.9 13 SOLO(a); +83.1 14 PAIR(a); no person primary_200=a
+ok   f4/link-cut run 7, 91 s: confirmed 662 missing 0, plain 9051 lost 0, unknown 0, both 0 ms , gap 73 ms, load 14.9, late 43 ms, +4.1 15 SOLO(a); +83.6 16 PAIR(a); no person primary_200=a
+ok   f4/link-cut run 8, 91 s: confirmed 655 missing 0, plain 9144 lost 0, unknown 0, both 0 ms , gap 72 ms, load 10.4, late 41 ms, +3.3 17 SOLO(a); +83.4 18 PAIR(a); no person primary_200=a
+ok   f4/link-cut run 9, 90 s: confirmed 586 missing 0, plain 8998 lost 0, unknown 0, both 0 ms , gap 60 ms, load 11.3, late 46 ms, +3.2 19 SOLO(a); +82.6 20 PAIR(a); no person primary_200=a
+ok   f4/link-cut run 10, 90 s: confirmed 567 missing 0, plain 8990 lost 0, unknown 0, both 0 ms , gap 80 ms, load 10.9, late 31 ms, +3.2 21 SOLO(a); +82.8 22 PAIR(a); no person primary_200=a
+ok   f4/link-cut run 11, 91 s: confirmed 655 missing 0, plain 9066 lost 0, unknown 0, both 0 ms , gap 71 ms, load 13.4, late 39 ms, +3.2 23 SOLO(a); +83.8 24 PAIR(a); no person primary_200=a
+ok   f4/link-cut run 12, 92 s: confirmed 717 missing 0, plain 9106 lost 0, unknown 0, both 0 ms , gap 187 ms, load 13.6, late 35 ms, +3.4 25 SOLO(a); +83.7 26 PAIR(a); no person primary_200=a
+ok   f4/link-cut run 13, 91 s: confirmed 715 missing 0, plain 9004 lost 0, unknown 0, both 0 ms , gap 96 ms, load 16.4, late 104 ms, +3.2 27 SOLO(a); +82.7 28 PAIR(a); no person primary_200=a
+ok   f4/link-cut run 14, 93 s: confirmed 701 missing 0, plain 9197 lost 0, unknown 0, both 0 ms , gap 152 ms, load 15.3, late 134 ms, +3.6 29 SOLO(a); +85.2 30 PAIR(a); no person primary_200=a
+ok   f4/link-cut run 15, 91 s: confirmed 671 missing 0, plain 9071 lost 0, unknown 0, both 0 ms , gap 161 ms, load 12.8, late 49 ms, +3.4 31 SOLO(a); +83.0 32 PAIR(a); no person primary_200=a
+ok   f4/link-cut run 16, 92 s: confirmed 568 missing 0, plain 9190 lost 0, unknown 0, both 0 ms , gap 65 ms, load 12.8, late 81 ms, +3.2 33 SOLO(a); +84.4 34 PAIR(a); no person primary_200=a
+ok   f4/link-cut run 17, 92 s: confirmed 597 missing 0, plain 9247 lost 0, unknown 0, both 0 ms , gap 50 ms, load 12.9, late 35 ms, +3.4 35 SOLO(a); +84.7 36 PAIR(a); no person primary_200=a
+ok   f4/link-cut run 18, 91 s: confirmed 652 missing 0, plain 8998 lost 0, unknown 0, both 0 ms , gap 85 ms, load 14.1, late 37 ms, +3.2 37 SOLO(a); +82.7 38 PAIR(a); no person primary_200=a
+ok   f4/link-cut run 19, 91 s: confirmed 678 missing 0, plain 8934 lost 0, unknown 0, both 0 ms , gap 184 ms, load 18.4, late 95 ms, +3.2 39 SOLO(a); +82.8 40 PAIR(a); no person primary_200=a
+ok   f4/link-cut run 20, 90 s: confirmed 591 missing 0, plain 8918 lost 0, unknown 0, both 0 ms , gap 104 ms, load 19.2, late 89 ms, +3.2 41 SOLO(a); +82.8 42 PAIR(a); no person primary_200=a
+20 runs, 0 failed
+== test/witness-faults.py f2-120/isolated:10
+witness faults: Docker version 29.7.2, build a7dcaa6, image valkey/valkey:9.2, 2026-12-25T18:33:32Z
+# tool: duetwitness 0.1.0, python 3.9.6
+# host: Darwin 25.5.0 arm64, 10 CPUs
+# runtime: engine 29.7.2, Docker Desktop, kernel 7.0.12-linuxkit, 10 CPUs, 8319504384 B memory
+# image id sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91 linux/arm64
+# other containers running when this rig started: 4
+ok   f2-120/isolated run 1, 157 s: confirmed 821 missing 0, plain 14616 lost 292, unknown 10, both 46 ms {"a": 292, "b": 5}, gap 14569 ms, load 12.9, late 50 ms, +4.5 3 SOLO(b); +148.6 4 PAIR(b); rejoin a took_over=True
+ok   f2-120/isolated run 2, 158 s: confirmed 1002 missing 0, plain 14529 lost 299, unknown 10, both 186 ms {"a": 14, "b": 299}, gap 14838 ms, load 16.6, late 64 ms, +4.7 5 SOLO(a); +149.9 6 PAIR(a); rejoin b took_over=True
+ok   f2-120/isolated run 3, 156 s: confirmed 804 missing 0, plain 14127 lost 0, unknown 10, both 0 ms , gap 15488 ms, load 13.8, late 67 ms, +5.5 7 SOLO(b); +148.6 8 PAIR(b); rejoin a took_over=True
+ok   f2-120/isolated run 4, 156 s: confirmed 791 missing 0, plain 14447 lost 295, unknown 10, both 122 ms {"a": 12, "b": 295}, gap 15490 ms, load 15.4, late 27 ms, +5.4 9 SOLO(a); +148.6 10 PAIR(a); rejoin b took_over=True
+ok   f2-120/isolated run 5, 154 s: confirmed 741 missing 0, plain 14262 lost 183, unknown 117, both 27 ms {"a": 183, "b": 3}, gap 15038 ms, load 12.8, late 90 ms, +5.0 11 SOLO(b); +147.1 12 PAIR(b); rejoin a took_over=True
+ok   f2-120/isolated run 6, 157 s: confirmed 822 missing 0, plain 14632 lost 299, unknown 10, both 98 ms {"a": 9, "b": 299}, gap 15273 ms, load 13.9, late 42 ms, +5.2 13 SOLO(a); +150.3 14 PAIR(a); rejoin b took_over=True
+ok   f2-120/isolated run 7, 154 s: confirmed 665 missing 0, plain 14206 lost 252, unknown 48, both 23 ms {"a": 252, "b": 3}, gap 15335 ms, load 13.6, late 49 ms, +5.4 15 SOLO(b); +147.4 16 PAIR(b); rejoin a took_over=True
+ok   f2-120/isolated run 8, 157 s: confirmed 831 missing 0, plain 14399 lost 299, unknown 10, both 98 ms {"a": 10, "b": 299}, gap 15266 ms, load 17.8, late 170 ms, +5.2 17 SOLO(a); +149.3 18 PAIR(a); rejoin b took_over=True
+ok   f2-120/isolated run 9, 154 s: confirmed 699 missing 0, plain 14313 lost 292, unknown 10, both 27 ms {"a": 292, "b": 3}, gap 15209 ms, load 13.9, late 81 ms, +5.1 19 SOLO(b); +147.3 20 PAIR(b); rejoin a took_over=True
+ok   f2-120/isolated run 10, 156 s: confirmed 801 missing 0, plain 14572 lost 300, unknown 10, both 108 ms {"a": 11, "b": 300}, gap 14785 ms, load 13.1, late 96 ms, +4.8 21 SOLO(a); +147.9 22 PAIR(a); rejoin b took_over=True
+10 runs, 0 failed
+== test/witness-faults.py f2-120/isolated:10
+witness faults: Docker version 29.7.2, build a7dcaa6, image valkey/valkey:9.2, 2026-12-25T18:33:32Z
+# tool: duetwitness 0.1.0, python 3.9.6
+# host: Darwin 25.5.0 arm64, 10 CPUs
+# runtime: engine 29.7.2, Docker Desktop, kernel 7.0.12-linuxkit, 10 CPUs, 8319504384 B memory
+# image id sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91 linux/arm64
+# other containers running when this rig started: 4
+ok   f2-120/isolated run 1, 157 s: confirmed 867 missing 0, plain 14496 lost 183, unknown 117, both 37 ms {"a": 183, "b": 2}, gap 14697 ms, load 13.0, late 41 ms, +4.6 3 SOLO(b); +148.7 4 PAIR(b); rejoin a took_over=True
+ok   f2-120/isolated run 2, 156 s: confirmed 739 missing 0, plain 14205 lost 203, unknown 97, both 147 ms {"a": 12, "b": 203}, gap 14950 ms, load 16.6, late 54 ms, +4.9 5 SOLO(a); +148.0 6 PAIR(a); rejoin b took_over=True
+ok   f2-120/isolated run 3, 156 s: confirmed 841 missing 0, plain 14357 lost 190, unknown 110, both 37 ms {"a": 190, "b": 3}, gap 15290 ms, load 13.8, late 68 ms, +5.4 7 SOLO(b); +148.5 8 PAIR(b); rejoin a took_over=True
+ok   f2-120/isolated run 4, 156 s: confirmed 822 missing 0, plain 14441 lost 300, unknown 10, both 115 ms {"a": 11, "b": 300}, gap 15017 ms, load 16.0, late 39 ms, +5.1 9 SOLO(a); +148.1 10 PAIR(a); rejoin b took_over=True
+ok   f2-120/isolated run 5, 157 s: confirmed 900 missing 0, plain 14439 lost 183, unknown 117, both 25 ms {"a": 183, "b": 3}, gap 15479 ms, load 13.2, late 31 ms, +5.5 11 SOLO(b); +148.5 12 PAIR(b); rejoin a took_over=True
+ok   f2-120/isolated run 6, 158 s: confirmed 910 missing 0, plain 14698 lost 299, unknown 10, both 98 ms {"a": 11, "b": 299}, gap 15470 ms, load 13.9, late 75 ms, +5.5 13 SOLO(a); +150.5 14 PAIR(a); rejoin b took_over=True
+ok   f2-120/isolated run 7, 154 s: confirmed 690 missing 0, plain 13986 lost 0, unknown 83, both 0 ms , gap 15180 ms, load 13.6, late 52 ms, +5.2 15 SOLO(b); +147.3 16 PAIR(b); rejoin a took_over=True
+ok   f2-120/isolated run 8, 156 s: confirmed 755 missing 0, plain 14428 lost 299, unknown 10, both 99 ms {"a": 9, "b": 299}, gap 14222 ms, load 17.8, late 68 ms, +4.2 17 SOLO(a); +148.4 18 PAIR(a); rejoin b took_over=True
+ok   f2-120/isolated run 9, 155 s: confirmed 771 missing 0, plain 14395 lost 292, unknown 10, both 37 ms {"a": 292, "b": 4}, gap 15247 ms, load 13.9, late 48 ms, +5.3 19 SOLO(b); +148.3 20 PAIR(b); rejoin a took_over=True
+ok   f2-120/isolated run 10, 156 s: confirmed 773 missing 0, plain 14520 lost 299, unknown 10, both 105 ms {"a": 11, "b": 299}, gap 14944 ms, load 13.1, late 35 ms, +4.9 21 SOLO(a); +148.0 22 PAIR(a); rejoin b took_over=True
+10 runs, 0 failed
+== test/witness-faults.py f12/agent-alive:20 f12/agent-dead:20
+witness faults: Docker version 29.7.2, build a7dcaa6, image valkey/valkey:9.2, 2026-12-25T18:33:32Z
+# tool: duetwitness 0.1.0, python 3.9.6
+# host: Darwin 25.5.0 arm64, 10 CPUs
+# runtime: engine 29.7.2, Docker Desktop, kernel 7.0.12-linuxkit, 10 CPUs, 8319504384 B memory
+# image id sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91 linux/arm64
+# other containers running when this rig started: 4
+ok   f12/agent-alive run 1, 46 s: confirmed 353 missing 0, plain 3411 lost 510, unknown 1, both 0 ms , gap 10863 ms, load 8.0, late 16 ms, +5.9 3 SOLO(b); +39.0 4 PAIR(b); rejoin a took_over=True pieces=9
+ok   f12/agent-alive run 2, 46 s: confirmed 367 missing 0, plain 3550 lost 527, unknown 1, both 0 ms , gap 9623 ms, load 10.2, late 18 ms, +5.0 5 SOLO(a); +39.0 6 PAIR(a); rejoin b took_over=True pieces=8
+ok   f12/agent-alive run 3, 45 s: confirmed 316 missing 0, plain 3418 lost 503, unknown 1, both 0 ms , gap 10017 ms, load 11.9, late 31 ms, +5.4 7 SOLO(b); +38.5 8 PAIR(b); rejoin a took_over=True pieces=9
+ok   f12/agent-alive run 4, 47 s: confirmed 382 missing 0, plain 3517 lost 511, unknown 1, both 0 ms , gap 9971 ms, load 12.7, late 44 ms, +5.5 9 SOLO(a); +39.6 10 PAIR(a); rejoin b took_over=True pieces=8
+ok   f12/agent-alive run 5, 45 s: confirmed 285 missing 0, plain 3298 lost 472, unknown 1, both 0 ms , gap 10965 ms, load 12.8, late 51 ms, +6.1 11 SOLO(b); +38.2 12 PAIR(b); rejoin a took_over=True pieces=9
+ok   f12/agent-alive run 6, 45 s: confirmed 287 missing 0, plain 3325 lost 507, unknown 1, both 0 ms , gap 10677 ms, load 15.2, late 23 ms, +6.2 13 SOLO(a); +38.2 14 PAIR(a); rejoin b took_over=True pieces=8
+ok   f12/agent-alive run 7, 46 s: confirmed 353 missing 0, plain 3484 lost 573, unknown 1, both 0 ms , gap 9256 ms, load 16.1, late 54 ms, +6.2 15 SOLO(b); +39.3 16 PAIR(b); rejoin a took_over=True pieces=8
+ok   f12/agent-alive run 8, 47 s: confirmed 336 missing 0, plain 3449 lost 485, unknown 1, both 0 ms , gap 10784 ms, load 16.2, late 24 ms, +5.7 17 SOLO(a); +38.8 18 PAIR(a); rejoin b took_over=True pieces=9
+ok   f12/agent-alive run 9, 45 s: confirmed 271 missing 0, plain 3422 lost 536, unknown 1, both 0 ms , gap 9787 ms, load 15.6, late 66 ms, +5.3 19 SOLO(b); +38.5 20 PAIR(b); rejoin a took_over=True pieces=9
+ok   f12/agent-alive run 10, 49 s: confirmed 465 missing 0, plain 3818 lost 536, unknown 1, both 0 ms , gap 9825 ms, load 14.2, late 23 ms, +5.5 21 SOLO(a); +41.6 22 PAIR(a); rejoin b took_over=True pieces=9
+ok   f12/agent-alive run 11, 46 s: confirmed 341 missing 0, plain 3546 lost 513, unknown 1, both 0 ms , gap 9632 ms, load 14.3, late 24 ms, +4.9 23 SOLO(b); +38.9 24 PAIR(b); rejoin a took_over=True pieces=8
+ok   f12/agent-alive run 12, 46 s: confirmed 358 missing 0, plain 3401 lost 477, unknown 1, both 0 ms , gap 10966 ms, load 14.0, late 11 ms, +5.8 25 SOLO(a); +38.9 26 PAIR(a); rejoin b took_over=True pieces=9
+ok   f12/agent-alive run 13, 47 s: confirmed 321 missing 0, plain 3573 lost 548, unknown 1, both 0 ms , gap 9632 ms, load 15.1, late 39 ms, +5.2 27 SOLO(b); +39.3 28 PAIR(b); rejoin a took_over=True pieces=8
+ok   f12/agent-alive run 14, 45 s: confirmed 293 missing 0, plain 3399 lost 526, unknown 1, both 0 ms , gap 9898 ms, load 14.8, late 48 ms, +5.4 29 SOLO(a); +38.4 30 PAIR(a); rejoin b took_over=True pieces=9
+ok   f12/agent-alive run 15, 46 s: confirmed 336 missing 0, plain 3378 lost 503, unknown 1, both 0 ms , gap 10661 ms, load 12.8, late 19 ms, +5.7 31 SOLO(b); +37.7 32 PAIR(b); rejoin a took_over=True pieces=9
+ok   f12/agent-alive run 16, 46 s: confirmed 316 missing 0, plain 3631 lost 564, unknown 1, both 0 ms , gap 8945 ms, load 11.1, late 12 ms, +4.6 33 SOLO(a); +38.7 34 PAIR(a); rejoin b took_over=True pieces=8
+ok   f12/agent-alive run 17, 45 s: confirmed 303 missing 0, plain 3492 lost 567, unknown 1, both 0 ms , gap 9481 ms, load 12.8, late 26 ms, +5.2 35 SOLO(b); +38.2 36 PAIR(b); rejoin a took_over=True pieces=9
+ok   f12/agent-alive run 18, 46 s: confirmed 321 missing 0, plain 3521 lost 535, unknown 1, both 0 ms , gap 10025 ms, load 12.1, late 17 ms, +5.4 37 SOLO(a); +38.5 38 PAIR(a); rejoin b took_over=True pieces=9
+ok   f12/agent-alive run 19, 47 s: confirmed 363 missing 0, plain 3519 lost 530, unknown 1, both 0 ms , gap 10385 ms, load 12.0, late 29 ms, +5.9 39 SOLO(b); +38.9 40 PAIR(b); rejoin a took_over=True pieces=10
+ok   f12/agent-alive run 20, 45 s: confirmed 295 missing 0, plain 3392 lost 484, unknown 1, both 0 ms , gap 10129 ms, load 10.7, late 15 ms, +5.1 41 SOLO(a); +38.1 42 PAIR(a); rejoin b took_over=True pieces=8
+ok   f12/agent-dead run 21, 48 s: confirmed 391 missing 0, plain 4211 lost 1075, unknown 2, both 0 ms , gap 3560 ms, load 12.9, late 50 ms, +6.1 43 SOLO(b); +41.1 44 PAIR(b); rejoin a took_over=True pieces=10
+ok   f12/agent-dead run 22, 49 s: confirmed 365 missing 0, plain 5667 lost 2364, unknown 2, both 8471 ms {"a": 873, "b": 874}, gap 35 ms, load 14.7, late 29 ms, +5.1 45 SOLO(a); +41.2 46 PAIR(a); rejoin b took_over=True pieces=10
+ok   f12/agent-dead run 23, 49 s: confirmed 404 missing 0, plain 5579 lost 2440, unknown 2, both 11598 ms {"a": 1151, "b": 1156}, gap 3068 ms, load 14.1, late 32 ms, +7.3 47 SOLO(b); +41.3 48 PAIR(b); rejoin a took_over=True pieces=10
+ok   f12/agent-dead run 24, 48 s: confirmed 380 missing 0, plain 4767 lost 1572, unknown 2, both 3299 ms {"a": 342, "b": 342}, gap 3041 ms, load 14.5, late 26 ms, +5.5 49 SOLO(a); +40.6 50 PAIR(a); rejoin b took_over=True pieces=10
+ok   f12/agent-dead run 25, 48 s: confirmed 344 missing 0, plain 4564 lost 1387, unknown 2, both 3081 ms {"a": 309, "b": 302}, gap 4051 ms, load 16.6, late 32 ms, +5.2 51 SOLO(b); +40.2 52 PAIR(b); rejoin a took_over=True pieces=10
+ok   f12/agent-dead run 26, 49 s: confirmed 348 missing 0, plain 5638 lost 2395, unknown 2, both 8916 ms {"a": 895, "b": 901}, gap 48 ms, load 15.9, late 34 ms, +5.1 53 SOLO(a); +41.1 54 PAIR(a); rejoin b took_over=True pieces=10
+ok   f12/agent-dead run 27, 48 s: confirmed 393 missing 0, plain 5346 lost 2199, unknown 2, both 10490 ms {"a": 1079, "b": 1076}, gap 4072 ms, load 16.3, late 138 ms, +5.7 55 SOLO(b); +40.8 56 PAIR(b); rejoin a took_over=True pieces=10
+ok   f12/agent-dead run 28, 48 s: confirmed 348 missing 0, plain 5774 lost 2724, unknown 2, both 14105 ms {"a": 1413, "b": 1424}, gap 3048 ms, load 15.3, late 24 ms, +6.2 57 SOLO(a); +40.2 58 PAIR(a); rejoin b took_over=True pieces=10
+ok   f12/agent-dead run 29, 48 s: confirmed 390 missing 0, plain 3744 lost 576, unknown 2, both 0 ms , gap 9660 ms, load 13.2, late 47 ms, +5.7 59 SOLO(b); +40.7 60 PAIR(b); rejoin a took_over=True pieces=10
+ok   f12/agent-dead run 30, 48 s: confirmed 360 missing 0, plain 4419 lost 1299, unknown 2, both 0 ms , gap 3032 ms, load 13.4, late 105 ms, +6.2 61 SOLO(a); +41.2 62 PAIR(a); rejoin b took_over=True pieces=10
+ok   f12/agent-dead run 31, 48 s: confirmed 375 missing 0, plain 4059 lost 899, unknown 2, both 0 ms , gap 6210 ms, load 12.0, late 22 ms, +5.4 63 SOLO(b); +40.5 64 PAIR(b); rejoin a took_over=True pieces=10
+ok   f12/agent-dead run 32, 49 s: confirmed 366 missing 0, plain 5816 lost 2547, unknown 2, both 11014 ms {"a": 1142, "b": 1141}, gap 1022 ms, load 11.3, late 19 ms, +5.6 65 SOLO(a); +40.6 66 PAIR(a); rejoin b took_over=True pieces=10
+ok   f12/agent-dead run 33, 48 s: confirmed 343 missing 0, plain 4798 lost 1629, unknown 2, both 613 ms {"a": 64, "b": 65}, gap 53 ms, load 12.9, late 36 ms, +5.9 67 SOLO(b); +40.9 68 PAIR(b); rejoin a took_over=True pieces=10
+ok   f12/agent-dead run 34, 49 s: confirmed 363 missing 0, plain 4626 lost 1401, unknown 2, both 0 ms , gap 1017 ms, load 13.8, late 27 ms, +5.6 69 SOLO(a); +40.7 70 PAIR(a); rejoin b took_over=True pieces=10
+ok   f12/agent-dead run 35, 52 s: confirmed 443 missing 0, plain 5727 lost 2242, unknown 2, both 9756 ms {"a": 1008, "b": 1009}, gap 3038 ms, load 14.5, late 22 ms, +5.8 71 SOLO(b); +43.8 72 PAIR(b); rejoin a took_over=True pieces=10
+ok   f12/agent-dead run 36, 48 s: confirmed 343 missing 0, plain 3713 lost 612, unknown 2, both 0 ms , gap 9657 ms, load 16.1, late 74 ms, +6.1 73 SOLO(a); +41.2 74 PAIR(a); rejoin b took_over=True pieces=10
+ok   f12/agent-dead run 37, 48 s: confirmed 342 missing 0, plain 4398 lost 1170, unknown 2, both 744 ms {"a": 66, "b": 70}, gap 3048 ms, load 17.2, late 46 ms, +5.1 75 SOLO(b); +41.1 76 PAIR(b); rejoin a took_over=True pieces=10
+ok   f12/agent-dead run 38, 48 s: confirmed 352 missing 0, plain 4427 lost 1304, unknown 2, both 0 ms , gap 2894 ms, load 20.4, late 86 ms, +6.1 77 SOLO(a); +41.1 78 PAIR(a); rejoin b took_over=True pieces=10
+ok   f12/agent-dead run 39, 48 s: confirmed 376 missing 0, plain 4555 lost 1331, unknown 2, both 0 ms , gap 1024 ms, load 19.3, late 90 ms, +4.9 79 SOLO(b); +41.0 80 PAIR(b); rejoin a took_over=True pieces=10
+ok   f12/agent-dead run 40, 48 s: confirmed 356 missing 0, plain 5781 lost 2576, unknown 2, both 11276 ms {"a": 1167, "b": 1169}, gap 1021 ms, load 17.0, late 38 ms, +5.3 81 SOLO(a); +40.4 82 PAIR(a); rejoin b took_over=True pieces=10
+40 runs, 0 failed
+== test/witness-faults.py f2-30/isolated:20
+witness faults: Docker version 29.7.2, build a7dcaa6, image valkey/valkey:9.2, 2026-12-25T19:00:01Z
+# tool: duetwitness 0.1.0, python 3.9.6
+# host: Darwin 25.5.0 arm64, 10 CPUs
+# runtime: engine 29.7.2, Docker Desktop, kernel 7.0.12-linuxkit, 10 CPUs, 8319504384 B memory
+# image id sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91 linux/arm64
+# other containers running when this rig started: 52
+ok   f2-30/isolated run 1, 66 s: confirmed 824 missing 0, plain 5106 lost 114, unknown 10, both 15 ms {"a": 114, "b": 1}, gap 15068 ms, load 14.5, late 30 ms, +5.1 3 SOLO(b); +58.1 4 PAIR(b); rejoin a took_over=True
+ok   f2-30/isolated run 2, 67 s: confirmed 843 missing 0, plain 5140 lost 114, unknown 10, both 17 ms {"a": 2, "b": 114}, gap 15191 ms, load 17.8, late 71 ms, +5.2 5 SOLO(a); +60.3 6 PAIR(a); rejoin b took_over=True
+ok   f2-30/isolated run 3, 65 s: confirmed 740 missing 0, plain 5088 lost 113, unknown 10, both 20 ms {"a": 113, "b": 2}, gap 14955 ms, load 20.0, late 35 ms, +4.9 7 SOLO(b); +58.0 8 PAIR(b); rejoin a took_over=True
+ok   f2-30/isolated run 4, 65 s: confirmed 716 missing 0, plain 4942 lost 114, unknown 10, both 30 ms {"a": 4, "b": 114}, gap 15393 ms, load 18.8, late 139 ms, +5.4 9 SOLO(a); +58.4 10 PAIR(a); rejoin b took_over=True
+ok   f2-30/isolated run 5, 67 s: confirmed 775 missing 0, plain 5091 lost 123, unknown 10, both 103 ms {"a": 123, "b": 10}, gap 15350 ms, load 16.9, late 48 ms, +5.3 11 SOLO(b); +59.4 12 PAIR(b); rejoin a took_over=True
+ok   f2-30/isolated run 6, 66 s: confirmed 885 missing 0, plain 5186 lost 114, unknown 10, both 10 ms {"a": 1, "b": 114}, gap 15029 ms, load 12.8, late 14 ms, +4.9 13 SOLO(a); +59.0 14 PAIR(a); rejoin b took_over=True
+ok   f2-30/isolated run 7, 65 s: confirmed 778 missing 0, plain 5000 lost 114, unknown 10, both 7 ms {"a": 114, "b": 1}, gap 15517 ms, load 10.3, late 26 ms, +5.5 15 SOLO(b); +57.5 16 PAIR(b); rejoin a took_over=True
+ok   f2-30/isolated run 8, 66 s: confirmed 849 missing 0, plain 5093 lost 116, unknown 10, both 35 ms {"a": 3, "b": 116}, gap 15547 ms, load 8.5, late 20 ms, +5.5 17 SOLO(a); +58.6 18 PAIR(a); rejoin b took_over=True
+ok   f2-30/isolated run 9, 65 s: confirmed 737 missing 0, plain 5006 lost 115, unknown 10, both 16 ms {"a": 115, "b": 1}, gap 15436 ms, load 10.8, late 23 ms, +5.5 19 SOLO(b); +58.5 20 PAIR(b); rejoin a took_over=True
+ok   f2-30/isolated run 10, 66 s: confirmed 886 missing 0, plain 5105 lost 114, unknown 10, both 21 ms {"a": 2, "b": 114}, gap 14961 ms, load 11.8, late 26 ms, +5.0 21 SOLO(a); +58.0 22 PAIR(a); rejoin b took_over=True
+ok   f2-30/isolated run 11, 66 s: confirmed 902 missing 0, plain 5195 lost 115, unknown 10, both 19 ms {"a": 115, "b": 2}, gap 14484 ms, load 12.0, late 22 ms, +4.4 23 SOLO(b); +57.5 24 PAIR(b); rejoin a took_over=True
+ok   f2-30/isolated run 12, 66 s: confirmed 888 missing 0, plain 5141 lost 115, unknown 10, both 20 ms {"a": 2, "b": 115}, gap 14736 ms, load 13.5, late 28 ms, +4.8 25 SOLO(a); +57.8 26 PAIR(a); rejoin b took_over=True
+ok   f2-30/isolated run 13, 67 s: confirmed 930 missing 0, plain 5248 lost 114, unknown 10, both 16 ms {"a": 114, "b": 1}, gap 14761 ms, load 11.6, late 24 ms, +4.8 27 SOLO(b); +58.8 28 PAIR(b); rejoin a took_over=True
+ok   f2-30/isolated run 14, 67 s: confirmed 926 missing 0, plain 5238 lost 121, unknown 10, both 80 ms {"a": 9, "b": 121}, gap 14834 ms, load 13.2, late 27 ms, +4.9 29 SOLO(a); +58.9 30 PAIR(a); rejoin b took_over=True
+ok   f2-30/isolated run 15, 65 s: confirmed 767 missing 0, plain 5123 lost 115, unknown 10, both 19 ms {"a": 115, "b": 3}, gap 14365 ms, load 10.4, late 43 ms, +4.4 31 SOLO(b); +58.4 32 PAIR(b); rejoin a took_over=True
+ok   f2-30/isolated run 16, 66 s: confirmed 889 missing 0, plain 5200 lost 113, unknown 10, both 7 ms {"a": 0, "b": 113}, gap 14596 ms, load 11.6, late 15 ms, +4.5 33 SOLO(a); +57.6 34 PAIR(a); rejoin b took_over=True
+ok   f2-30/isolated run 17, 64 s: confirmed 717 missing 0, plain 4957 lost 114, unknown 10, both 10 ms {"a": 114, "b": 1}, gap 15280 ms, load 12.5, late 15 ms, +5.2 35 SOLO(b); +57.3 36 PAIR(b); rejoin a took_over=True
+ok   f2-30/isolated run 18, 66 s: confirmed 846 missing 0, plain 5140 lost 115, unknown 10, both 25 ms {"a": 2, "b": 115}, gap 14926 ms, load 10.6, late 25 ms, +5.0 37 SOLO(a); +58.0 38 PAIR(a); rejoin b took_over=True
+ok   f2-30/isolated run 19, 67 s: confirmed 948 missing 0, plain 5314 lost 126, unknown 10, both 136 ms {"a": 126, "b": 14}, gap 14512 ms, load 8.2, late 26 ms, +4.5 39 SOLO(b); +58.5 40 PAIR(b); rejoin a took_over=True
+ok   f2-30/isolated run 20, 66 s: confirmed 860 missing 0, plain 5189 lost 115, unknown 10, both 20 ms {"a": 2, "b": 115}, gap 14657 ms, load 9.4, late 14 ms, +4.7 41 SOLO(a); +57.7 42 PAIR(a); rejoin b took_over=True
+20 runs, 0 failed
+== test/witness-faults.py f2-vm/isolated:20 f2-vm/link-cut:3
+witness faults: Docker version 29.7.2, build a7dcaa6, image valkey/valkey:9.2, 2026-12-25T19:00:01Z
+# tool: duetwitness 0.1.0, python 3.9.6
+# host: Darwin 25.5.0 arm64, 10 CPUs
+# runtime: engine 29.7.2, Docker Desktop, kernel 7.0.12-linuxkit, 10 CPUs, 8319504384 B memory
+# image id sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91 linux/arm64
+# other containers running when this rig started: 52
+ok   f2-vm/isolated run 1, 65 s: confirmed 701 missing 0, plain 5595 lost 680, unknown 4, both 5563 ms {"a": 680, "b": 564}, gap 14361 ms, load 14.4, late 27 ms, +4.3 3 SOLO(b); +57.4 4 PAIR(b); rejoin a took_over=True
+ok   f2-vm/isolated run 2, 64 s: confirmed 470 missing 0, plain 5254 lost 701, unknown 4, both 5770 ms {"a": 574, "b": 701}, gap 15579 ms, load 17.8, late 88 ms, +5.6 5 SOLO(a); +57.6 6 PAIR(a); rejoin b took_over=True
+ok   f2-vm/isolated run 3, 63 s: confirmed 515 missing 0, plain 5244 lost 581, unknown 6, both 4509 ms {"a": 581, "b": 465}, gap 15414 ms, load 18.9, late 51 ms, +5.4 7 SOLO(b); +57.1 8 PAIR(b); rejoin a took_over=True
+ok   f2-vm/isolated run 4, 64 s: confirmed 471 missing 0, plain 5393 lost 700, unknown 5, both 5770 ms {"a": 591, "b": 700}, gap 15240 ms, load 19.1, late 98 ms, +5.3 9 SOLO(a); +57.3 10 PAIR(a); rejoin b took_over=True
+ok   f2-vm/isolated run 5, 63 s: confirmed 418 missing 0, plain 5313 lost 748, unknown 4, both 6178 ms {"a": 748, "b": 633}, gap 15951 ms, load 18.1, late 33 ms, +6.0 11 SOLO(b); +57.2 12 PAIR(b); rejoin a took_over=True
+ok   f2-vm/isolated run 6, 61 s: confirmed 421 missing 0, plain 5209 lost 750, unknown 4, both 6106 ms {"a": 630, "b": 750}, gap 15857 ms, load 13.3, late 50 ms, +5.9 13 SOLO(a); +55.2 14 PAIR(a); rejoin b took_over=True
+ok   f2-vm/isolated run 7, 63 s: confirmed 494 missing 0, plain 5402 lost 709, unknown 4, both 5741 ms {"a": 709, "b": 590}, gap 15177 ms, load 11.4, late 17 ms, +5.2 15 SOLO(b); +56.5 16 PAIR(b); rejoin a took_over=True
+ok   f2-vm/isolated run 8, 62 s: confirmed 448 missing 0, plain 5289 lost 750, unknown 4, both 6101 ms {"a": 632, "b": 750}, gap 15932 ms, load 8.5, late 21 ms, +6.0 17 SOLO(a); +55.9 18 PAIR(a); rejoin b took_over=True
+ok   f2-vm/isolated run 9, 62 s: confirmed 453 missing 0, plain 5279 lost 741, unknown 4, both 6027 ms {"a": 741, "b": 622}, gap 15887 ms, load 10.5, late 19 ms, +5.9 19 SOLO(b); +55.9 20 PAIR(b); rejoin a took_over=True
+ok   f2-vm/isolated run 10, 62 s: confirmed 457 missing 0, plain 5230 lost 739, unknown 4, both 6041 ms {"a": 621, "b": 739}, gap 15948 ms, load 12.2, late 22 ms, +6.0 21 SOLO(a); +55.6 22 PAIR(a); rejoin b took_over=True
+ok   f2-vm/isolated run 11, 63 s: confirmed 485 missing 0, plain 5358 lost 715, unknown 5, both 5852 ms {"a": 715, "b": 603}, gap 15628 ms, load 12.0, late 20 ms, +5.7 23 SOLO(b); +56.4 24 PAIR(b); rejoin a took_over=True
+ok   f2-vm/isolated run 12, 62 s: confirmed 467 missing 0, plain 5251 lost 732, unknown 4, both 6028 ms {"a": 616, "b": 732}, gap 16009 ms, load 12.3, late 25 ms, +6.0 25 SOLO(a); +55.6 26 PAIR(a); rejoin b took_over=True
+ok   f2-vm/isolated run 13, 63 s: confirmed 521 missing 0, plain 5362 lost 695, unknown 4, both 5647 ms {"a": 695, "b": 580}, gap 15538 ms, load 12.9, late 16 ms, +5.6 27 SOLO(b); +56.1 28 PAIR(b); rejoin a took_over=True
+ok   f2-vm/isolated run 14, 62 s: confirmed 446 missing 0, plain 5224 lost 658, unknown 4, both 5245 ms {"a": 541, "b": 658}, gap 15317 ms, load 13.0, late 13 ms, +5.3 29 SOLO(a); +55.6 30 PAIR(a); rejoin b took_over=True
+ok   f2-vm/isolated run 15, 63 s: confirmed 471 missing 0, plain 5343 lost 752, unknown 4, both 6115 ms {"a": 752, "b": 633}, gap 15580 ms, load 13.4, late 28 ms, +5.6 31 SOLO(b); +56.1 32 PAIR(b); rejoin a took_over=True
+ok   f2-vm/isolated run 16, 63 s: confirmed 574 missing 0, plain 5438 lost 755, unknown 4, both 6228 ms {"a": 637, "b": 755}, gap 15403 ms, load 11.9, late 43 ms, +5.4 33 SOLO(a); +56.4 34 PAIR(a); rejoin b took_over=True
+ok   f2-vm/isolated run 17, 62 s: confirmed 431 missing 0, plain 5386 lost 729, unknown 4, both 5960 ms {"a": 729, "b": 611}, gap 15071 ms, load 13.2, late 21 ms, +5.1 35 SOLO(b); +56.6 36 PAIR(b); rejoin a took_over=True
+ok   f2-vm/isolated run 18, 61 s: confirmed 446 missing 0, plain 5187 lost 741, unknown 4, both 6055 ms {"a": 618, "b": 741}, gap 15837 ms, load 12.8, late 14 ms, +5.9 37 SOLO(a); +54.9 38 PAIR(a); rejoin b took_over=True
+ok   f2-vm/isolated run 19, 62 s: confirmed 462 missing 0, plain 5311 lost 743, unknown 4, both 6030 ms {"a": 743, "b": 625}, gap 15735 ms, load 10.1, late 20 ms, +5.7 39 SOLO(b); +55.8 40 PAIR(b); rejoin a took_over=True
+ok   f2-vm/isolated run 20, 63 s: confirmed 504 missing 0, plain 5398 lost 710, unknown 4, both 5752 ms {"a": 592, "b": 710}, gap 15361 ms, load 8.8, late 20 ms, +5.4 41 SOLO(a); +56.2 42 PAIR(a); rejoin b took_over=True
+ok   f2-vm/link-cut run 21, 55 s: confirmed 518 missing 0, plain 3989 lost 125, unknown 11, both 119 ms {"a": 125, "b": 12}, gap 15547 ms, load 10.1, late 16 ms, +5.6 43 SOLO(b); +48.2 44 PAIR(b); rejoin a took_over=True
+ok   f2-vm/link-cut run 22, 54 s: confirmed 495 missing 0, plain 3833 lost 115, unknown 11, both 18 ms {"a": 3, "b": 115}, gap 15711 ms, load 10.3, late 21 ms, +5.7 45 SOLO(a); +47.1 46 PAIR(a); rejoin b took_over=True
+ok   f2-vm/link-cut run 23, 54 s: confirmed 458 missing 0, plain 3904 lost 114, unknown 11, both 7 ms {"a": 114, "b": 0}, gap 15115 ms, load 12.7, late 22 ms, +5.1 47 SOLO(b); +47.5 48 PAIR(b); rejoin a took_over=True
+23 runs, 0 failed
+== test/witness-faults.py f7:26
+witness faults: Docker version 29.7.2, build a7dcaa6, image valkey/valkey:9.2, 2026-12-25T19:02:36Z
+# tool: duetwitness 0.1.0, python 3.9.6
+# host: Darwin 25.5.0 arm64, 10 CPUs
+# runtime: engine 29.7.2, Docker Desktop, kernel 7.0.12-linuxkit, 10 CPUs, 8319504384 B memory
+# image id sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91 linux/arm64
+# other containers running when this rig started: 60
+ok   f7/solo-before run 1, 32 s: confirmed 861 missing 0, plain 2064 lost 632, unknown 2, both 0 ms , gap 9490 ms, load 17.6, late 15 ms, +5.7 3 SOLO(b); +23.8 4 PAIR(b); rejoin a
+ok   f7/solo-after run 2, 27 s: confirmed 830 missing 0, plain 2318 lost 0, unknown 0, both 0 ms , gap 1773 ms, load 20.2, late 97 ms, +2.8 5 SOLO(b); +18.8 6 PAIR(b); no person
+ok   f7/solo-open run 3, 25 s: confirmed 764 missing 0, plain 2157 lost 0, unknown 0, both 0 ms , gap 1665 ms, load 19.2, late 30 ms, +2.5 7 SOLO(b); +17.8 8 PAIR(b); no person
+ok   f7/pair-close run 4, 27 s: confirmed 1855 missing 0, plain 2251 lost 0, unknown 2, both 0 ms , gap 2125 ms, load 18.8, late 43 ms, +2.2 9 SOLO(b); +14.3 10 PAIR(b); no person
+ok   f7/pair-before run 5, 26 s: confirmed 1802 missing 0, plain 2141 lost 0, unknown 2, both 0 ms , gap 2552 ms, load 15.9, late 24 ms, +2.6 11 SOLO(b); +13.7 12 PAIR(b); no person
+ok   f7/pair-after run 6, 29 s: confirmed 1995 missing 0, plain 2346 lost 0, unknown 2, both 0 ms , gap 2524 ms, load 18.3, late 33 ms, +2.5 13 SOLO(b); +8.5 14 PAIR(b); no person
+ok   f7/promote-detach run 7, 38 s: confirmed 924 missing 0, plain 1798 lost 0, unknown 4, both 0 ms , gap 18816 ms, load 14.1, late 46 ms, +9.0 15 SOLO(a); +31.0 16 PAIR(a); rejoin b
+ok   f7/promote-before run 8, 40 s: confirmed 871 missing 0, plain 1975 lost 0, unknown 4, both 0 ms , gap 18447 ms, load 12.8, late 11 ms, +8.5 17 SOLO(b); +32.5 18 PAIR(b); rejoin a
+ok   f7/promote-after run 9, 38 s: confirmed 882 missing 0, plain 1835 lost 0, unknown 4, both 0 ms , gap 18344 ms, load 11.4, late 11 ms, +4.2 19 SOLO(a); +30.3 20 PAIR(a); rejoin b
+ok   f7/promote-lead run 10, 43 s: confirmed 729 missing 0, plain 2783 lost 0, unknown 4, both 0 ms , gap 14377 ms, load 9.9, late 20 ms, +4.4 21 SOLO(b); +36.6 22 PAIR(b); rejoin a
+ok   f7/switch-hand run 11, 19 s: confirmed 1646 missing 0, plain 1645 lost 0, unknown 0, both 0 ms , gap 977 ms, load 8.4, late 10 ms, +0.2 23 SWITCHING(b); +2.9 24 PAIR(a); no person
+ok   f7/finish-before run 12, 23 s: confirmed 1987 missing 0, plain 1993 lost 0, unknown 0, both 0 ms , gap 776 ms, load 8.2, late 26 ms, +0.1 25 SWITCHING(a); +7.9 26 PAIR(b); no person
+ok   f7/finish-after run 13, 20 s: confirmed 1832 missing 0, plain 1825 lost 0, unknown 0, both 0 ms , gap 244 ms, load 7.9, late 14 ms, +0.1 27 SWITCHING(b); +2.0 28 PAIR(a); no person
+ok   f7/solo-before run 14, 30 s: confirmed 839 missing 0, plain 2018 lost 615, unknown 2, both 0 ms , gap 8552 ms, load 11.0, late 26 ms, +4.6 29 SOLO(b); +22.7 30 PAIR(b); rejoin a
+ok   f7/solo-after run 15, 25 s: confirmed 775 missing 0, plain 2325 lost 0, unknown 0, both 0 ms , gap 425 ms, load 10.7, late 9 ms, +2.8 31 SOLO(b); +17.6 32 PAIR(b); no person
+ok   f7/solo-open run 16, 29 s: confirmed 921 missing 0, plain 2621 lost 0, unknown 0, both 0 ms , gap 1429 ms, load 11.8, late 24 ms, +4.1 33 SOLO(b); +21.2 34 PAIR(b); no person
+ok   f7/pair-close run 17, 26 s: confirmed 1796 missing 0, plain 2073 lost 0, unknown 2, both 0 ms , gap 2863 ms, load 11.7, late 18 ms, +3.0 35 SOLO(b); +12.9 36 PAIR(b); no person
+ok   f7/pair-before run 18, 27 s: confirmed 1930 missing 0, plain 2203 lost 0, unknown 2, both 0 ms , gap 2837 ms, load 11.7, late 20 ms, +2.8 37 SOLO(b); +13.7 38 PAIR(b); no person
+ok   f7/pair-after run 19, 26 s: confirmed 1810 missing 0, plain 2106 lost 0, unknown 2, both 0 ms , gap 2909 ms, load 12.7, late 94 ms, +2.9 39 SOLO(b); +8.0 40 PAIR(b); no person
+ok   f7/promote-detach run 20, 38 s: confirmed 942 missing 0, plain 1808 lost 0, unknown 4, both 0 ms , gap 18786 ms, load 10.9, late 27 ms, +8.9 41 SOLO(a); +30.9 42 PAIR(a); rejoin b
+ok   f7/promote-before run 21, 38 s: confirmed 839 missing 0, plain 1768 lost 0, unknown 4, both 0 ms , gap 18712 ms, load 12.2, late 20 ms, +8.7 43 SOLO(b); +30.7 44 PAIR(b); rejoin a
+ok   f7/promote-after run 22, 39 s: confirmed 909 missing 0, plain 1844 lost 0, unknown 4, both 0 ms , gap 18571 ms, load 12.9, late 19 ms, +4.4 45 SOLO(a); +30.6 46 PAIR(a); rejoin b
+ok   f7/promote-lead run 23, 46 s: confirmed 901 missing 0, plain 2961 lost 0, unknown 4, both 0 ms , gap 14876 ms, load 12.2, late 12 ms, +5.0 47 SOLO(b); +37.8 48 PAIR(b); rejoin a
+ok   f7/switch-hand run 24, 20 s: confirmed 1793 missing 0, plain 1796 lost 0, unknown 0, both 0 ms , gap 259 ms, load 12.7, late 43 ms, +0.2 49 SWITCHING(b); +2.8 50 PAIR(a); no person
+ok   f7/finish-before run 25, 21 s: confirmed 1836 missing 0, plain 1841 lost 0, unknown 0, both 0 ms , gap 699 ms, load 12.4, late 28 ms, +0.1 51 SWITCHING(a); +6.2 52 PAIR(b); no person
+ok   f7/finish-after run 26, 21 s: confirmed 1892 missing 0, plain 1891 lost 0, unknown 0, both 0 ms , gap 479 ms, load 13.3, late 30 ms, +0.1 53 SWITCHING(b); +2.4 54 PAIR(a); no person
+26 runs, 0 failed
+== test/witness-faults.py f2-5:21 f2-30/links-up:7 f2-30/link-cut:7
+witness faults: Docker version 29.7.2, build a7dcaa6, image valkey/valkey:9.2, 2026-12-25T19:04:29Z
+# tool: duetwitness 0.1.0, python 3.9.6
+# host: Darwin 25.5.0 arm64, 10 CPUs
+# runtime: engine 29.7.2, Docker Desktop, kernel 7.0.12-linuxkit, 10 CPUs, 8319504384 B memory
+# image id sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91 linux/arm64
+# other containers running when this rig started: 60
+ok   f2-5/links-up run 1, 31 s: confirmed 762 missing 0, plain 1478 lost 0, unknown 10, both 0 ms , gap 14643 ms, load 16.1, late 24 ms, +4.6 3 SOLO(b); +23.7 4 PAIR(b); rejoin a took_over=True
+ok   f2-5/link-cut run 2, 27 s: confirmed 682 missing 0, plain 2056 lost 0, unknown 10, both 0 ms , gap 5069 ms, load 16.9, late 32 ms, +5.1 5 SOLO(b); +20.1 6 PAIR(b); no person
+ok   f2-5/isolated run 3, 40 s: confirmed 776 missing 0, plain 2323 lost 65, unknown 10, both 0 ms , gap 10748 ms, load 13.4, late 24 ms, +5.8 7 SOLO(a); +31.8 8 PAIR(a); rejoin b took_over=True
+ok   f2-5/links-up run 4, 32 s: confirmed 809 missing 0, plain 1592 lost 0, unknown 10, both 0 ms , gap 14824 ms, load 12.8, late 14 ms, +4.8 9 SOLO(b); +24.8 10 PAIR(b); rejoin a took_over=True
+ok   f2-5/link-cut run 5, 31 s: confirmed 804 missing 0, plain 1578 lost 162, unknown 12, both 0 ms , gap 9642 ms, load 11.4, late 14 ms, +5.7 11 SOLO(a); +23.7 12 PAIR(a); rejoin b took_over=True
+ok   f2-5/isolated run 6, 40 s: confirmed 819 missing 0, plain 2466 lost 65, unknown 10, both 0 ms , gap 10053 ms, load 9.9, late 10 ms, +5.1 13 SOLO(b); +33.1 14 PAIR(b); rejoin a took_over=True
+ok   f2-5/links-up run 7, 24 s: confirmed 1676 missing 0, plain 1712 lost 0, unknown 2, both 0 ms , gap 5065 ms, load 8.3, late 10 ms, ; no person
+ok   f2-5/link-cut run 8, 27 s: confirmed 798 missing 0, plain 2152 lost 0, unknown 10, both 0 ms , gap 5062 ms, load 8.2, late 46 ms, +5.1 15 SOLO(b); +20.1 16 PAIR(b); no person
+ok   f2-5/isolated run 9, 42 s: confirmed 918 missing 0, plain 2644 lost 63, unknown 10, both 0 ms , gap 9682 ms, load 10.3, late 7 ms, +4.7 17 SOLO(a); +33.7 18 PAIR(a); rejoin b took_over=True
+ok   f2-5/links-up run 10, 32 s: confirmed 843 missing 0, plain 1595 lost 0, unknown 10, both 0 ms , gap 14757 ms, load 10.8, late 17 ms, +4.7 19 SOLO(b); +24.8 20 PAIR(b); rejoin a took_over=True
+ok   f2-5/link-cut run 11, 28 s: confirmed 757 missing 0, plain 2213 lost 0, unknown 10, both 0 ms , gap 5055 ms, load 12.1, late 27 ms, +5.1 21 SOLO(b); +21.1 22 PAIR(b); no person
+ok   f2-5/isolated run 12, 41 s: confirmed 872 missing 0, plain 2452 lost 65, unknown 10, both 0 ms , gap 10538 ms, load 11.7, late 12 ms, +5.6 23 SOLO(a); +32.7 24 PAIR(a); rejoin b took_over=True
+ok   f2-5/links-up run 13, 24 s: confirmed 1679 missing 0, plain 1727 lost 0, unknown 0, both 0 ms , gap 5065 ms, load 12.1, late 34 ms, ; no person
+ok   f2-5/link-cut run 14, 31 s: confirmed 724 missing 0, plain 1494 lost 67, unknown 10, both 0 ms , gap 9781 ms, load 12.0, late 64 ms, +4.8 25 SOLO(b); +23.9 26 PAIR(b); rejoin a took_over=True
+ok   f2-5/isolated run 15, 40 s: confirmed 711 missing 0, plain 2363 lost 65, unknown 10, both 0 ms , gap 10509 ms, load 12.3, late 30 ms, +5.5 27 SOLO(a); +32.6 28 PAIR(a); rejoin b took_over=True
+ok   f2-5/links-up run 16, 24 s: confirmed 1701 missing 0, plain 1741 lost 0, unknown 0, both 0 ms , gap 5061 ms, load 13.0, late 17 ms, ; no person
+ok   f2-5/link-cut run 17, 32 s: confirmed 855 missing 0, plain 1657 lost 163, unknown 12, both 0 ms , gap 9458 ms, load 12.9, late 16 ms, +5.5 29 SOLO(b); +24.6 30 PAIR(b); rejoin a took_over=True
+ok   f2-5/isolated run 18, 41 s: confirmed 879 missing 0, plain 2474 lost 0, unknown 2, both 0 ms , gap 14737 ms, load 11.6, late 28 ms, +4.7 31 SOLO(a); +32.8 32 PAIR(a); rejoin b took_over=True
+ok   f2-5/links-up run 19, 24 s: confirmed 1708 missing 0, plain 1746 lost 0, unknown 0, both 0 ms , gap 5059 ms, load 13.0, late 9 ms, ; no person
+ok   f2-5/link-cut run 20, 32 s: confirmed 915 missing 0, plain 1679 lost 64, unknown 10, both 0 ms , gap 9632 ms, load 12.4, late 27 ms, +4.7 33 SOLO(b); +24.7 34 PAIR(b); rejoin a took_over=True
+ok   f2-5/isolated run 21, 41 s: confirmed 766 missing 0, plain 2444 lost 64, unknown 10, both 0 ms , gap 9936 ms, load 13.0, late 26 ms, +5.0 35 SOLO(a); +33.0 36 PAIR(a); rejoin b took_over=True
+ok   f2-30/links-up run 22, 58 s: confirmed 863 missing 0, plain 4204 lost 0, unknown 10, both 0 ms , gap 15082 ms, load 11.9, late 20 ms, +5.1 37 SOLO(b); +50.1 38 PAIR(b); rejoin a took_over=True
+ok   f2-30/links-up run 23, 56 s: confirmed 779 missing 0, plain 4010 lost 0, unknown 10, both 0 ms , gap 15014 ms, load 12.7, late 10 ms, +5.0 39 SOLO(a); +49.1 40 PAIR(a); rejoin b took_over=True
+ok   f2-30/links-up run 24, 58 s: confirmed 913 missing 0, plain 4209 lost 1, unknown 10, both 0 ms {"a": 1, "b": 0}, gap 15128 ms, load 12.3, late 13 ms, +5.1 41 SOLO(b); +50.2 42 PAIR(b); rejoin a took_over=True
+ok   f2-30/links-up run 25, 57 s: confirmed 823 missing 0, plain 4101 lost 0, unknown 10, both 0 ms , gap 15299 ms, load 10.8, late 22 ms, +5.2 43 SOLO(a); +49.3 44 PAIR(a); rejoin b took_over=True
+ok   f2-30/links-up run 26, 57 s: confirmed 799 missing 0, plain 4074 lost 0, unknown 10, both 0 ms , gap 15330 ms, load 8.1, late 18 ms, +5.3 45 SOLO(b); +49.4 46 PAIR(b); rejoin a took_over=True
+ok   f2-30/links-up run 27, 57 s: confirmed 825 missing 0, plain 4196 lost 0, unknown 10, both 0 ms , gap 14354 ms, load 9.2, late 30 ms, +4.3 47 SOLO(a); +49.4 48 PAIR(a); rejoin b took_over=True
+ok   f2-30/links-up run 28, 58 s: confirmed 847 missing 0, plain 4113 lost 0, unknown 10, both 0 ms , gap 15659 ms, load 10.0, late 32 ms, +5.6 49 SOLO(b); +49.7 50 PAIR(b); rejoin a took_over=True
+ok   f2-30/link-cut run 29, 57 s: confirmed 783 missing 0, plain 4294 lost 114, unknown 10, both 13 ms {"a": 1, "b": 114}, gap 14857 ms, load 10.6, late 21 ms, +4.8 51 SOLO(a); +49.9 52 PAIR(a); rejoin b took_over=True
+ok   f2-30/link-cut run 30, 56 s: confirmed 777 missing 0, plain 3935 lost 0, unknown 10, both 0 ms , gap 15501 ms, load 11.2, late 15 ms, +5.5 53 SOLO(b); +48.5 54 PAIR(b); rejoin a took_over=True
+ok   f2-30/link-cut run 31, 56 s: confirmed 795 missing 0, plain 4171 lost 115, unknown 10, both 22 ms {"a": 3, "b": 115}, gap 14872 ms, load 11.0, late 17 ms, +4.9 55 SOLO(a); +48.9 56 PAIR(a); rejoin b took_over=True
+ok   f2-30/link-cut run 32, 57 s: confirmed 862 missing 0, plain 4220 lost 114, unknown 10, both 9 ms {"a": 114, "b": 1}, gap 15208 ms, load 7.2, late 7 ms, +5.2 57 SOLO(b); +49.2 58 PAIR(b); rejoin a took_over=True
+ok   f2-30/link-cut run 33, 55 s: confirmed 761 missing 0, plain 4076 lost 115, unknown 10, both 33 ms {"a": 3, "b": 115}, gap 14908 ms, load 8.1, late 7 ms, +4.8 59 SOLO(a); +47.9 60 PAIR(a); rejoin b took_over=True
+ok   f2-30/link-cut run 34, 56 s: confirmed 836 missing 0, plain 4129 lost 114, unknown 10, both 8 ms {"a": 114, "b": 0}, gap 15580 ms, load 12.0, late 8 ms, +5.6 61 SOLO(b); +48.6 62 PAIR(b); rejoin a took_over=True
+ok   f2-30/link-cut run 35, 57 s: confirmed 862 missing 0, plain 4278 lost 114, unknown 10, both 10 ms {"a": 1, "b": 114}, gap 14304 ms, load 9.6, late 11 ms, +4.3 63 SOLO(a); +49.3 64 PAIR(a); rejoin b took_over=True
+35 runs, 0 failed
+== test/witness-faults.py f9:28 f9-full:3
+witness faults: Docker version 29.7.2, build a7dcaa6, image valkey/valkey:9.2, 2026-12-25T19:05:36Z
+# tool: duetwitness 0.1.0, python 3.9.6
+# host: Darwin 25.5.0 arm64, 10 CPUs
+# runtime: engine 29.7.2, Docker Desktop, kernel 7.0.12-linuxkit, 10 CPUs, 8319504384 B memory
+# image id sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91 linux/arm64
+# other containers running when this rig started: 52
+ok   f9/before-fsync run 1, 27 s: confirmed 691 missing 0, plain 2541 lost 0, unknown 0, both 0 ms , gap 35 ms, load 14.1, late 23 ms, +4.6 3 SOLO(a); +19.7 4 PAIR(a); no person
+ok   f9/before-fsync-kept run 2, 27 s: confirmed 706 missing 0, plain 2599 lost 0, unknown 0, both 0 ms , gap 34 ms, load 13.4, late 13 ms, +5.0 5 SOLO(a); +20.1 6 PAIR(a); no person
+ok   f9/before-rename run 3, 28 s: confirmed 803 missing 0, plain 2679 lost 0, unknown 0, both 0 ms , gap 25 ms, load 11.5, late 16 ms, +5.6 7 SOLO(a); +19.7 8 PAIR(a); no person
+ok   f9/before-rename-kept run 4, 29 s: confirmed 874 missing 0, plain 2792 lost 0, unknown 0, both 0 ms , gap 46 ms, load 11.4, late 23 ms, +5.9 9 SOLO(a); +21.0 10 PAIR(a); no person
+ok   f9/before-dirsync run 5, 27 s: confirmed 802 missing 0, plain 2587 lost 0, unknown 0, both 0 ms , gap 21 ms, load 10.6, late 8 ms, +5.5 11 SOLO(a); +19.6 12 PAIR(a); no person
+ok   f9/before-dirsync-kept run 6, 30 s: confirmed 936 missing 0, plain 2907 lost 0, unknown 0, both 0 ms , gap 22 ms, load 8.5, late 17 ms, +6.1 13 SOLO(a); +22.2 14 PAIR(a); no person
+ok   f9/before-reply run 7, 28 s: confirmed 906 missing 0, plain 2692 lost 0, unknown 0, both 0 ms , gap 27 ms, load 8.5, late 15 ms, +5.3 15 SOLO(a); +20.4 16 PAIR(a); no person
+ok   f9/before-reply-kept run 8, 27 s: confirmed 881 missing 0, plain 2592 lost 0, unknown 0, both 0 ms , gap 22 ms, load 9.1, late 11 ms, +4.4 17 SOLO(a); +19.5 18 PAIR(a); no person
+ok   f9/after-reply run 9, 28 s: confirmed 783 missing 0, plain 2663 lost 0, unknown 0, both 0 ms , gap 41 ms, load 10.4, late 26 ms, +2.8 19 SOLO(a); +20.9 20 PAIR(a); no person
+ok   f9/after-reply-kept run 10, 28 s: confirmed 731 missing 0, plain 2694 lost 0, unknown 0, both 0 ms , gap 29 ms, load 11.3, late 18 ms, +3.5 21 SOLO(a); +21.6 22 PAIR(a); no person
+ok   f9/corrupt-short run 11, 25 s: confirmed 871 missing 0, plain 1362 lost 0, unknown 1, both 0 ms , gap 9789 ms, load 12.5, late 46 ms, +15.7 23 SOLO(a); +17.7 24 PAIR(a); no person
+ok   f9/corrupt-bytes run 12, 24 s: confirmed 816 missing 0, plain 1257 lost 0, unknown 1, both 0 ms , gap 9981 ms, load 11.7, late 15 ms, +15.6 25 SOLO(a); +17.0 26 PAIR(a); no person
+ok   f9/corrupt-gen run 13, 24 s: confirmed 883 missing 0, plain 1314 lost 0, unknown 1, both 0 ms , gap 9169 ms, load 12.1, late 25 ms, +15.4 27 SOLO(a); +16.9 28 PAIR(a); no person
+ok   f9/corrupt-empty run 14, 24 s: confirmed 870 missing 0, plain 1368 lost 0, unknown 1, both 0 ms , gap 8445 ms, load 12.1, late 25 ms, +15.6 29 SOLO(a); +16.8 30 PAIR(a); no person
+ok   f9/before-fsync run 15, 28 s: confirmed 892 missing 0, plain 2681 lost 0, unknown 0, both 0 ms , gap 42 ms, load 11.0, late 9 ms, +4.9 31 SOLO(a); +20.0 32 PAIR(a); no person
+ok   f9/before-fsync-kept run 16, 29 s: confirmed 844 missing 0, plain 2784 lost 0, unknown 0, both 0 ms , gap 37 ms, load 12.1, late 20 ms, +5.2 33 SOLO(a); +21.3 34 PAIR(a); no person
+ok   f9/before-rename run 17, 29 s: confirmed 828 missing 0, plain 2794 lost 0, unknown 0, both 0 ms , gap 17 ms, load 12.7, late 13 ms, +5.3 35 SOLO(a); +21.4 36 PAIR(a); no person
+ok   f9/before-rename-kept run 18, 30 s: confirmed 892 missing 0, plain 2896 lost 0, unknown 0, both 0 ms , gap 40 ms, load 13.0, late 21 ms, +5.7 37 SOLO(a); +21.8 38 PAIR(a); no person
+ok   f9/before-dirsync run 19, 32 s: confirmed 858 missing 0, plain 2095 lost 597, unknown 2, both 0 ms , gap 9959 ms, load 12.5, late 24 ms, +5.9 39 SOLO(b); +24.9 40 PAIR(b); rejoin a
+ok   f9/before-dirsync-kept run 20, 28 s: confirmed 837 missing 0, plain 2724 lost 0, unknown 0, both 0 ms , gap 29 ms, load 12.4, late 17 ms, +6.0 41 SOLO(b); +21.0 42 PAIR(b); no person
+ok   f9/before-reply run 21, 29 s: confirmed 868 missing 0, plain 2789 lost 0, unknown 0, both 0 ms , gap 34 ms, load 12.0, late 28 ms, +5.2 43 SOLO(b); +21.3 44 PAIR(b); no person
+ok   f9/before-reply-kept run 22, 28 s: confirmed 800 missing 0, plain 2666 lost 0, unknown 0, both 0 ms , gap 44 ms, load 13.4, late 63 ms, +4.8 45 SOLO(b); +20.8 46 PAIR(b); no person
+ok   f9/after-reply run 23, 27 s: confirmed 810 missing 0, plain 2592 lost 0, unknown 0, both 0 ms , gap 29 ms, load 10.9, late 14 ms, +2.5 47 SOLO(b); +19.6 48 PAIR(b); no person
+ok   f9/after-reply-kept run 24, 26 s: confirmed 701 missing 0, plain 2529 lost 0, unknown 0, both 0 ms , gap 25 ms, load 10.9, late 10 ms, +2.8 49 SOLO(b); +19.9 50 PAIR(b); no person
+ok   f9/corrupt-short run 25, 25 s: confirmed 950 missing 0, plain 1421 lost 0, unknown 1, both 0 ms , gap 9122 ms, load 12.5, late 15 ms, +15.7 51 SOLO(b); +17.5 52 PAIR(b); no person
+ok   f9/corrupt-bytes run 26, 24 s: confirmed 860 missing 0, plain 1324 lost 0, unknown 1, both 0 ms , gap 9211 ms, load 12.0, late 20 ms, +15.6 53 SOLO(b); +17.3 54 PAIR(b); no person
+ok   f9/corrupt-gen run 27, 25 s: confirmed 1010 missing 0, plain 1509 lost 0, unknown 1, both 0 ms , gap 8437 ms, load 13.8, late 20 ms, +15.8 55 SOLO(b); +17.6 56 PAIR(b); no person
+ok   f9/corrupt-empty run 28, 25 s: confirmed 933 missing 0, plain 1390 lost 0, unknown 1, both 0 ms , gap 9602 ms, load 12.1, late 3 ms, +15.3 57 SOLO(b); +18.1 58 PAIR(b); no person
+ok   f9-full/full run 29, 31 s: confirmed 883 missing 0, plain 2119 lost 687, unknown 2, both 0 ms , gap 8708 ms, load 11.9, late 16 ms, +12.5 3 SOLO(b); +23.6 4 PAIR(b); rejoin a
+ok   f9-full/full run 30, 29 s: confirmed 805 missing 0, plain 1910 lost 571, unknown 2, both 0 ms , gap 8933 ms, load 10.6, late 9 ms, +12.6 5 SOLO(a); +21.7 6 PAIR(a); rejoin b
+ok   f9-full/full run 31, 32 s: confirmed 962 missing 0, plain 2082 lost 634, unknown 2, both 0 ms , gap 9361 ms, load 8.4, late 20 ms, +12.7 7 SOLO(b); +23.8 8 PAIR(b); rejoin a
+31 runs, 0 failed
+== test/witness-faults.py f14:9 f3:12
+witness faults: Docker version 29.7.2, build a7dcaa6, image valkey/valkey:9.2, 2026-12-25T19:05:38Z
+# tool: duetwitness 0.1.0, python 3.9.6
+# host: Darwin 25.5.0 arm64, 10 CPUs
+# runtime: engine 29.7.2, Docker Desktop, kernel 7.0.12-linuxkit, 10 CPUs, 8319504384 B memory
+# image id sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91 linux/arm64
+# other containers running when this rig started: 54
+ok   f14/isolated run 1, 37 s: confirmed 751 missing 0, plain 9708 lost 2145, unknown 4, both 0 ms , gap 10168 ms, load 12.6, late 9 ms, +5.8 3 SOLO(b); +29.8 4 PAIR(b); rejoin a lb_accepted=7161 lb_lost=1588
+ok   f14/isolated-agent-dead run 2, 39 s: confirmed 890 missing 0, plain 8295 lost 2229, unknown 5, both 0 ms , gap 9400 ms, load 11.5, late 22 ms, +5.5 5 SOLO(a); +30.6 6 PAIR(a); rejoin b lb_accepted=5503 lb_lost=1651
+ok   f14/switch run 3, 14 s: confirmed 1137 missing 0, plain 2017 lost 0, unknown 0, both 0 ms , gap 866 ms, load 11.4, late 23 ms, +0.1 7 SWITCHING(a); +2.8 8 PAIR(b); no person lb_accepted=882
+ok   f14/isolated run 4, 39 s: confirmed 886 missing 0, plain 10412 lost 1838, unknown 4, both 0 ms , gap 10950 ms, load 9.9, late 43 ms, +5.7 9 SOLO(a); +31.8 10 PAIR(a); rejoin b lb_accepted=7704 lb_lost=1363
+ok   f14/isolated-agent-dead run 5, 40 s: confirmed 935 missing 0, plain 8735 lost 2415, unknown 5, both 0 ms , gap 9302 ms, load 8.5, late 29 ms, +5.7 11 SOLO(b); +31.8 12 PAIR(b); rejoin a lb_accepted=5833 lb_lost=1789
+ok   f14/switch run 6, 14 s: confirmed 1177 missing 0, plain 2255 lost 0, unknown 0, both 0 ms , gap 94 ms, load 8.2, late 6 ms, +0.2 13 SWITCHING(b); +2.4 14 PAIR(a); no person lb_accepted=1081
+ok   f14/isolated run 7, 37 s: confirmed 731 missing 0, plain 9839 lost 2251, unknown 4, both 0 ms , gap 9912 ms, load 9.1, late 9 ms, +5.8 15 SOLO(b); +29.8 16 PAIR(b); rejoin a lb_accepted=7260 lb_lost=1667
+ok   f14/isolated-agent-dead run 8, 41 s: confirmed 983 missing 0, plain 9105 lost 2290, unknown 5, both 0 ms , gap 9201 ms, load 10.7, late 17 ms, +5.7 17 SOLO(a); +32.7 18 PAIR(a); rejoin b lb_accepted=6092 lb_lost=1697
+ok   f14/switch run 9, 13 s: confirmed 1109 missing 0, plain 1932 lost 0, unknown 0, both 0 ms , gap 77 ms, load 11.3, late 17 ms, +0.1 19 SWITCHING(a); +2.4 20 PAIR(b); no person lb_accepted=822
+ok   f3/lua run 10, 40 s: confirmed 762 missing 0, plain 2410 lost 95, unknown 2, both 902 ms {"a": 95, "b": 93}, gap 15326 ms, load 11.7, late 14 ms, +5.2 3 SOLO(b); +32.3 4 PAIR(b); rejoin a took_over=True
+ok   f3/lua-isolated run 11, 42 s: confirmed 910 missing 0, plain 2649 lost 11, unknown 1, both 91 ms {"a": 9, "b": 11}, gap 14360 ms, load 12.0, late 39 ms, +4.3 5 SOLO(a); +34.4 6 PAIR(a); rejoin b took_over=True
+ok   f3/slow-loop run 12, 42 s: confirmed 811 missing 0, plain 2700 lost 97, unknown 11, both 25 ms {"a": 97, "b": 2}, gap 14271 ms, load 12.3, late 27 ms, +4.3 7 SOLO(b); +34.3 8 PAIR(b); rejoin a took_over=True
+ok   f3/slow-loop-isolated run 13, 43 s: confirmed 958 missing 0, plain 2715 lost 125, unknown 10, both 295 ms {"a": 30, "b": 125}, gap 15651 ms, load 12.6, late 37 ms, +5.6 9 SOLO(a); +34.6 10 PAIR(a); rejoin b took_over=True
+ok   f3/aof-rewrite run 14, 41 s: confirmed 1033 missing 0, plain 3934 lost 0, unknown 0, both 0 ms , gap 1173 ms, load 10.6, late 20 ms, +7.6 11 SOLO(a); +33.6 12 PAIR(a); no person
+ok   f3/aof-rewrite-isolated run 15, 47 s: confirmed 1059 missing 0, plain 3462 lost 519, unknown 1, both 0 ms , gap 10107 ms, load 12.2, late 15 ms, +9.3 13 SOLO(b); +39.4 14 PAIR(b); rejoin a took_over=True
+ok   f3/lua run 16, 41 s: confirmed 755 missing 0, plain 2479 lost 11, unknown 2, both 94 ms {"a": 9, "b": 11}, gap 14925 ms, load 12.9, late 31 ms, +4.9 15 SOLO(a); +32.9 16 PAIR(a); rejoin b took_over=True
+ok   f3/lua-isolated run 17, 42 s: confirmed 830 missing 0, plain 2537 lost 10, unknown 1, both 87 ms {"a": 10, "b": 8}, gap 15866 ms, load 10.9, late 42 ms, +5.8 17 SOLO(b); +34.9 18 PAIR(b); rejoin a took_over=True
+ok   f3/slow-loop run 18, 41 s: confirmed 806 missing 0, plain 2579 lost 95, unknown 11, both 16 ms {"a": 1, "b": 95}, gap 15102 ms, load 12.1, late 23 ms, +5.1 19 SOLO(a); +34.1 20 PAIR(a); rejoin b took_over=True
+ok   f3/slow-loop-isolated run 19, 42 s: confirmed 875 missing 0, plain 2682 lost 105, unknown 10, both 99 ms {"a": 105, "b": 10}, gap 14862 ms, load 11.7, late 23 ms, +4.8 21 SOLO(b); +33.9 22 PAIR(b); rejoin a took_over=True
+ok   f3/aof-rewrite run 20, 42 s: confirmed 985 missing 0, plain 4062 lost 0, unknown 0, both 0 ms , gap 1044 ms, load 12.1, late 10 ms, +7.3 23 SOLO(b); +34.3 24 PAIR(b); no person
+ok   f3/aof-rewrite-isolated run 21, 47 s: confirmed 1108 missing 0, plain 3445 lost 529, unknown 1, both 0 ms , gap 10135 ms, load 11.8, late 31 ms, +10.0 25 SOLO(a); +39.0 26 PAIR(a); rejoin b took_over=True
+21 runs, 0 failed
+== test/witness-faults.py f16:12 switch:20
+witness faults: Docker version 29.7.2, build a7dcaa6, image valkey/valkey:9.2, 2026-12-25T19:15:59Z
+# tool: duetwitness 0.1.0, python 3.9.6
+# host: Darwin 25.5.0 arm64, 10 CPUs
+# runtime: engine 29.7.2, Docker Desktop, kernel 7.0.12-linuxkit, 10 CPUs, 8319504384 B memory
+# image id sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91 linux/arm64
+# other containers running when this rig started: 60
+ok   f16/all-wpr run 1, 51 s: confirmed 816 missing 0, plain 1010 lost 0, unknown 4, both 0 ms , gap 39563 ms, load 11.9, late 26 ms, +39.0 3 SOLO(a); +43.6 4 PAIR(a); force a accepted_in_window=0
+ok   f16/all-wrp run 2, 52 s: confirmed 823 missing 0, plain 1074 lost 0, unknown 4, both 0 ms , gap 39209 ms, load 11.7, late 21 ms, +38.6 5 SOLO(a); +44.2 6 PAIR(a); force a accepted_in_window=0
+ok   f16/all-pwr run 3, 50 s: confirmed 773 missing 0, plain 921 lost 0, unknown 4, both 0 ms , gap 39271 ms, load 13.2, late 24 ms, +38.8 7 SOLO(a); +43.3 8 PAIR(a); force a accepted_in_window=0
+ok   f16/all-prw run 4, 50 s: confirmed 797 missing 0, plain 950 lost 0, unknown 4, both 0 ms , gap 38492 ms, load 11.7, late 15 ms, +38.4 9 SOLO(a); +42.5 10 PAIR(a); force a accepted_in_window=0
+ok   f16/all-rwp run 5, 50 s: confirmed 724 missing 0, plain 931 lost 0, unknown 4, both 0 ms , gap 39444 ms, load 8.9, late 23 ms, +38.7 11 SOLO(a); +43.5 12 PAIR(a); force a accepted_in_window=0
+ok   f16/all-rpw run 6, 52 s: confirmed 779 missing 0, plain 1035 lost 0, unknown 4, both 0 ms , gap 39795 ms, load 8.7, late 29 ms, +39.0 13 SOLO(a); +43.8 14 PAIR(a); force a accepted_in_window=0
+ok   f16/rolling-wpr run 7, 59 s: confirmed 1344 missing 0, plain 1846 lost 0, unknown 6, both 0 ms , gap 38966 ms, load 9.4, late 34 ms, +11.4 15 SOLO(b); +45.0 16 SOLO(b); +52.4 17 PAIR(b); force b, rejoin a
+ok   f16/rolling-wrp run 8, 54 s: confirmed 1647 missing 0, plain 3501 lost 0, unknown 6, both 0 ms , gap 15019 ms, load 10.7, late 23 ms, +9.4 18 SOLO(b); +13.4 19 PAIR(b); +18.5 20 SOLO(a); +47.5 21 PAIR(a); rejoin b
+ok   f16/rolling-pwr run 9, 61 s: confirmed 876 missing 0, plain 1352 lost 0, unknown 6, both 0 ms , gap 45452 ms, load 12.2, late 18 ms, +5.0 22 SOLO(b); +44.5 23 SOLO(b); +53.5 24 PAIR(b); force b, rejoin a
+ok   f16/rolling-prw run 10, 59 s: confirmed 732 missing 0, plain 1228 lost 0, unknown 6, both 0 ms , gap 44935 ms, load 11.9, late 9 ms, +4.3 25 SOLO(a); +44.3 26 SOLO(a); +52.0 27 PAIR(a); force a, rejoin b
+ok   f16/rolling-rwp run 11, 53 s: confirmed 1725 missing 0, plain 3582 lost 0, unknown 6, both 0 ms , gap 14187 ms, load 9.3, late 17 ms, +2.1 28 SOLO(a); +6.1 29 PAIR(a); +17.7 30 SOLO(b); +45.7 31 PAIR(b); rejoin a
+ok   f16/rolling-rpw run 12, 53 s: confirmed 1100 missing 0, plain 3439 lost 0, unknown 6, both 0 ms , gap 14138 ms, load 6.4, late 12 ms, +3.0 32 SOLO(b); +6.0 33 PAIR(b); +10.6 34 SOLO(a); +44.6 35 PAIR(a); rejoin b
+ok   switch/kill-primary run 13, 40 s: confirmed 987 missing 0, plain 1506 lost 0, unknown 4, both 0 ms , gap 23901 ms, load 7.8, late 7 ms, +0.1 36 SWITCHING(a); +14.6 37 SOLO(b); +32.6 38 PAIR(b); rejoin a
+ok   switch/kill-replica run 14, 24 s: confirmed 818 missing 0, plain 886 lost 0, unknown 2, both 0 ms , gap 13369 ms, load 9.6, late 11 ms, +0.1 39 SWITCHING(b); +13.9 40 SOLO(b); +17.1 41 PAIR(b); no person
+ok   switch/kill-both-agents run 15, 22 s: confirmed 1927 missing 0, plain 1925 lost 0, unknown 0, both 0 ms , gap 796 ms, load 12.0, late 7 ms, +0.1 42 SWITCHING(b); +14.3 43 PAIR(a); no person
+ok   switch/restart-primary run 16, 28 s: confirmed 913 missing 0, plain 1407 lost 0, unknown 4, both 0 ms , gap 12467 ms, load 10.0, late 9 ms, +0.1 44 SWITCHING(a); +2.9 45 SOLO(b); +20.0 46 PAIR(b); rejoin a
+ok   switch/restart-replica run 17, 20 s: confirmed 1507 missing 0, plain 1619 lost 0, unknown 2, both 0 ms , gap 2175 ms, load 10.1, late 8 ms, +0.1 47 SWITCHING(b); +2.8 48 SOLO(b); +5.8 49 PAIR(b); no person
+ok   switch/kill-primary run 18, 40 s: confirmed 863 missing 0, plain 1325 lost 0, unknown 4, both 0 ms , gap 24955 ms, load 9.3, late 63 ms, +0.1 50 SWITCHING(b); +15.5 51 SOLO(a); +32.5 52 PAIR(a); rejoin b
+ok   switch/kill-replica run 19, 24 s: confirmed 766 missing 0, plain 861 lost 0, unknown 2, both 0 ms , gap 13896 ms, load 9.0, late 5 ms, +0.1 53 SWITCHING(a); +14.1 54 SOLO(a); +17.1 55 PAIR(a); no person
+ok   switch/kill-both-agents run 20, 20 s: confirmed 1838 missing 0, plain 1839 lost 0, unknown 0, both 0 ms , gap 51 ms, load 7.8, late 6 ms, +0.1 56 SWITCHING(a); +14.0 57 PAIR(b); no person
+ok   switch/restart-primary run 21, 27 s: confirmed 882 missing 0, plain 1339 lost 0, unknown 4, both 0 ms , gap 12166 ms, load 7.7, late 11 ms, +0.1 58 SWITCHING(b); +2.4 59 SOLO(a); +19.5 60 PAIR(a); rejoin b
+ok   switch/restart-replica run 22, 19 s: confirmed 1384 missing 0, plain 1485 lost 0, unknown 2, both 0 ms , gap 2276 ms, load 8.5, late 17 ms, +0.1 61 SWITCHING(a); +2.5 62 SOLO(a); +5.5 63 PAIR(a); no person
+ok   switch/kill-primary run 23, 38 s: confirmed 736 missing 0, plain 1261 lost 0, unknown 4, both 0 ms , gap 23974 ms, load 7.0, late 12 ms, +0.1 64 SWITCHING(a); +14.2 65 SOLO(b); +31.2 66 PAIR(b); rejoin a
+ok   switch/kill-replica run 24, 34 s: confirmed 727 missing 0, plain 843 lost 0, unknown 2, both 0 ms , gap 23830 ms, load 8.6, late 6 ms, +0.1 67 SWITCHING(b); +14.3 68 SOLO(b); +27.3 69 PAIR(b); no person
+ok   switch/kill-both-agents run 25, 22 s: confirmed 1963 missing 0, plain 1960 lost 0, unknown 0, both 0 ms , gap 233 ms, load 8.7, late 3 ms, +0.1 70 SWITCHING(b); +14.5 71 PAIR(a); no person
+ok   switch/restart-primary run 26, 29 s: confirmed 965 missing 0, plain 1473 lost 0, unknown 4, both 0 ms , gap 12495 ms, load 9.4, late 7 ms, +0.1 72 SWITCHING(a); +2.8 73 SOLO(b); +20.8 74 PAIR(b); rejoin a
+ok   switch/restart-replica run 27, 20 s: confirmed 1484 missing 0, plain 1602 lost 0, unknown 2, both 0 ms , gap 2350 ms, load 10.1, late 3 ms, +0.1 75 SWITCHING(b); +3.1 76 SOLO(b); +6.1 77 PAIR(b); no person
+ok   switch/kill-primary run 28, 39 s: confirmed 769 missing 0, plain 1257 lost 0, unknown 4, both 0 ms , gap 24936 ms, load 9.6, late 24 ms, +0.1 78 SWITCHING(b); +15.2 79 SOLO(a); +32.2 80 PAIR(a); rejoin b
+ok   switch/kill-replica run 29, 24 s: confirmed 649 missing 0, plain 731 lost 0, unknown 2, both 0 ms , gap 15052 ms, load 9.2, late 37 ms, +0.1 81 SWITCHING(a); +15.2 82 SOLO(a); +17.2 83 PAIR(a); no person
+ok   switch/kill-both-agents run 30, 23 s: confirmed 2104 missing 0, plain 2105 lost 0, unknown 0, both 0 ms , gap 264 ms, load 11.0, late 7 ms, +0.1 84 SWITCHING(a); +16.1 85 PAIR(b); no person
+ok   switch/restart-primary run 31, 29 s: confirmed 850 missing 0, plain 1392 lost 0, unknown 4, both 0 ms , gap 13199 ms, load 10.8, late 21 ms, +0.1 86 SWITCHING(b); +3.5 87 SOLO(a); +21.5 88 PAIR(a); rejoin b
+ok   switch/restart-replica run 32, 19 s: confirmed 1386 missing 0, plain 1502 lost 0, unknown 2, both 0 ms , gap 2414 ms, load 10.6, late 5 ms, +0.1 89 SWITCHING(a); +2.6 90 SOLO(a); +5.6 91 PAIR(a); no person
+32 runs, 0 failed
+== test/witness-faults.py f1:21 f5:20
+witness faults: Docker version 29.7.2, build a7dcaa6, image valkey/valkey:9.2, 2026-12-25T19:19:37Z
+# tool: duetwitness 0.1.0, python 3.9.6
+# host: Darwin 25.5.0 arm64, 10 CPUs
+# runtime: engine 29.7.2, Docker Desktop, kernel 7.0.12-linuxkit, 10 CPUs, 8319504384 B memory
+# image id sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91 linux/arm64
+# other containers running when this rig started: 60
+ok   f1/process run 1, 34 s: confirmed 944 missing 0, plain 1835 lost 0, unknown 4, both 0 ms , gap 14494 ms, load 9.6, late 18 ms, +4.5 3 SOLO(b); +26.5 4 PAIR(b); rejoin a
+ok   f1/machine run 2, 36 s: confirmed 961 missing 0, plain 1969 lost 0, unknown 4, both 0 ms , gap 14722 ms, load 7.5, late 18 ms, +4.7 5 SOLO(a); +27.7 6 PAIR(a); rejoin b
+ok   f1/restart run 3, 31 s: confirmed 708 missing 0, plain 1545 lost 0, unknown 4, both 0 ms , gap 14482 ms, load 9.3, late 13 ms, +4.4 7 SOLO(b); +24.5 8 PAIR(b); rejoin a
+ok   f1/process run 4, 35 s: confirmed 913 missing 0, plain 1843 lost 0, unknown 4, both 0 ms , gap 14916 ms, load 10.1, late 13 ms, +4.8 9 SOLO(a); +27.0 10 PAIR(a); rejoin b
+ok   f1/machine run 5, 33 s: confirmed 799 missing 0, plain 1755 lost 0, unknown 2, both 0 ms , gap 14435 ms, load 9.2, late 24 ms, +4.5 11 SOLO(b); +25.5 12 PAIR(b); rejoin a
+ok   f1/restart run 6, 34 s: confirmed 856 missing 0, plain 1882 lost 0, unknown 4, both 0 ms , gap 14150 ms, load 10.7, late 23 ms, +4.1 13 SOLO(a); +27.1 14 PAIR(a); rejoin b
+ok   f1/process run 7, 33 s: confirmed 719 missing 0, plain 1755 lost 0, unknown 4, both 0 ms , gap 14466 ms, load 10.6, late 12 ms, +4.5 15 SOLO(b); +26.5 16 PAIR(b); rejoin a
+ok   f1/machine run 8, 32 s: confirmed 752 missing 0, plain 1692 lost 0, unknown 4, both 0 ms , gap 14143 ms, load 11.4, late 17 ms, +4.1 17 SOLO(a); +25.2 18 PAIR(a); rejoin b
+ok   f1/restart run 9, 35 s: confirmed 944 missing 0, plain 1846 lost 0, unknown 4, both 0 ms , gap 14810 ms, load 10.7, late 7 ms, +4.8 19 SOLO(b); +26.8 20 PAIR(b); rejoin a
+ok   f1/process run 10, 34 s: confirmed 891 missing 0, plain 1829 lost 0, unknown 4, both 0 ms , gap 14650 ms, load 11.1, late 18 ms, +4.7 21 SOLO(a); +26.7 22 PAIR(a); rejoin b
+ok   f1/machine run 11, 34 s: confirmed 867 missing 0, plain 1768 lost 0, unknown 4, both 0 ms , gap 14953 ms, load 10.2, late 9 ms, +4.9 23 SOLO(b); +26.0 24 PAIR(b); rejoin a
+ok   f1/restart run 12, 32 s: confirmed 803 missing 0, plain 1643 lost 0, unknown 4, both 0 ms , gap 14150 ms, load 7.2, late 9 ms, +4.2 25 SOLO(a); +25.2 26 PAIR(a); rejoin b
+ok   f1/process run 13, 33 s: confirmed 832 missing 0, plain 1728 lost 0, unknown 4, both 0 ms , gap 14339 ms, load 6.1, late 14 ms, +4.3 27 SOLO(b); +25.4 28 PAIR(b); rejoin a
+ok   f1/machine run 14, 34 s: confirmed 881 missing 0, plain 1778 lost 0, unknown 2, both 0 ms , gap 14734 ms, load 7.2, late 10 ms, +4.8 29 SOLO(a); +25.8 30 PAIR(a); rejoin b
+ok   f1/restart run 15, 33 s: confirmed 806 missing 0, plain 1745 lost 0, unknown 4, both 0 ms , gap 14244 ms, load 10.4, late 8 ms, +4.3 31 SOLO(b); +26.3 32 PAIR(b); rejoin a
+ok   f1/process run 16, 33 s: confirmed 817 missing 0, plain 1713 lost 0, unknown 2, both 0 ms , gap 14465 ms, load 10.9, late 7 ms, +4.5 33 SOLO(a); +25.5 34 PAIR(a); rejoin b
+ok   f1/machine run 17, 34 s: confirmed 832 missing 0, plain 1851 lost 0, unknown 4, both 0 ms , gap 14206 ms, load 9.7, late 11 ms, +4.1 35 SOLO(b); +27.2 36 PAIR(b); rejoin a
+ok   f1/restart run 18, 33 s: confirmed 868 missing 0, plain 1719 lost 0, unknown 4, both 0 ms , gap 14310 ms, load 8.6, late 63 ms, +4.2 37 SOLO(a); +25.3 38 PAIR(a); rejoin b
+ok   f1/process run 19, 33 s: confirmed 779 missing 0, plain 1780 lost 0, unknown 4, both 0 ms , gap 14188 ms, load 8.1, late 3 ms, +4.2 39 SOLO(b); +26.2 40 PAIR(b); rejoin a
+ok   f1/machine run 20, 32 s: confirmed 731 missing 0, plain 1628 lost 0, unknown 3, both 0 ms , gap 14237 ms, load 7.7, late 16 ms, +4.2 41 SOLO(a); +24.3 42 PAIR(a); rejoin b
+ok   f1/restart run 21, 33 s: confirmed 808 missing 0, plain 1734 lost 0, unknown 4, both 0 ms , gap 14333 ms, load 8.3, late 9 ms, +4.3 43 SOLO(b); +26.4 44 PAIR(b); rejoin a
+ok   f5/at-primary run 22, 31 s: confirmed 677 missing 0, plain 3008 lost 0, unknown 0, both 0 ms , gap 21 ms, load 7.0, late 6 ms, +3.5 45 SOLO(b); +24.6 46 PAIR(b); no person
+ok   f5/at-replica run 23, 30 s: confirmed 681 missing 0, plain 2911 lost 0, unknown 0, both 0 ms , gap 20 ms, load 7.0, late 14 ms, +3.2 47 SOLO(b); +23.2 48 PAIR(b); no person
+ok   f5/at-primary run 24, 30 s: confirmed 664 missing 0, plain 2887 lost 0, unknown 0, both 0 ms , gap 16 ms, load 8.7, late 4 ms, +3.1 49 SOLO(b); +23.1 50 PAIR(b); no person
+ok   f5/at-replica run 25, 31 s: confirmed 739 missing 0, plain 2990 lost 0, unknown 0, both 0 ms , gap 19 ms, load 9.7, late 9 ms, +3.1 51 SOLO(b); +24.1 52 PAIR(b); no person
+ok   f5/at-primary run 26, 32 s: confirmed 778 missing 0, plain 3085 lost 0, unknown 0, both 0 ms , gap 27 ms, load 10.6, late 26 ms, +3.3 53 SOLO(b); +25.3 54 PAIR(b); no person
+ok   f5/at-replica run 27, 31 s: confirmed 797 missing 0, plain 3002 lost 0, unknown 0, both 0 ms , gap 16 ms, load 8.5, late 4 ms, +3.2 55 SOLO(b); +24.2 56 PAIR(b); no person
+ok   f5/at-primary run 28, 32 s: confirmed 837 missing 0, plain 3075 lost 0, unknown 0, both 0 ms , gap 21 ms, load 11.0, late 29 ms, +3.6 57 SOLO(b); +24.6 58 PAIR(b); no person
+ok   f5/at-replica run 29, 31 s: confirmed 701 missing 0, plain 2984 lost 0, unknown 0, both 0 ms , gap 39 ms, load 10.8, late 25 ms, +3.4 59 SOLO(b); +24.4 60 PAIR(b); no person
+ok   f5/at-primary run 30, 31 s: confirmed 729 missing 0, plain 2999 lost 0, unknown 0, both 0 ms , gap 19 ms, load 11.0, late 11 ms, +3.0 61 SOLO(b); +24.0 62 PAIR(b); no person
+ok   f5/at-replica run 31, 30 s: confirmed 662 missing 0, plain 2906 lost 0, unknown 0, both 0 ms , gap 14 ms, load 11.1, late 14 ms, +3.5 63 SOLO(b); +23.5 64 PAIR(b); no person
+ok   f5/at-primary run 32, 32 s: confirmed 880 missing 0, plain 3091 lost 0, unknown 0, both 0 ms , gap 17 ms, load 9.5, late 3 ms, +2.9 65 SOLO(b); +24.9 66 PAIR(b); no person
+ok   f5/at-replica run 33, 32 s: confirmed 784 missing 0, plain 3100 lost 0, unknown 0, both 0 ms , gap 14 ms, load 8.5, late 11 ms, +3.8 67 SOLO(b); +24.8 68 PAIR(b); no person
+ok   f5/at-primary run 34, 31 s: confirmed 692 missing 0, plain 2995 lost 0, unknown 0, both 0 ms , gap 14 ms, load 8.0, late 2 ms, +3.3 69 SOLO(b); +24.3 70 PAIR(b); no person
+ok   f5/at-replica run 35, 31 s: confirmed 801 missing 0, plain 3006 lost 0, unknown 0, both 0 ms , gap 14 ms, load 6.9, late 6 ms, +3.1 71 SOLO(b); +24.1 72 PAIR(b); no person
+ok   f5/at-primary run 36, 31 s: confirmed 748 missing 0, plain 2980 lost 0, unknown 0, both 0 ms , gap 13 ms, load 7.4, late 7 ms, +3.2 73 SOLO(b); +24.2 74 PAIR(b); no person
+ok   f5/at-replica run 37, 32 s: confirmed 782 missing 0, plain 3102 lost 0, unknown 0, both 0 ms , gap 14 ms, load 7.3, late 8 ms, +3.9 75 SOLO(b); +24.9 76 PAIR(b); no person
+ok   f5/at-primary run 38, 32 s: confirmed 810 missing 0, plain 3022 lost 0, unknown 0, both 0 ms , gap 15 ms, load 5.9, late 5 ms, +3.0 77 SOLO(b); +24.0 78 PAIR(b); no person
+ok   f5/at-replica run 39, 32 s: confirmed 829 missing 0, plain 3037 lost 0, unknown 0, both 0 ms , gap 15 ms, load 6.1, late 5 ms, +3.6 79 SOLO(b); +23.7 80 PAIR(b); no person
+ok   f5/at-primary run 40, 32 s: confirmed 807 missing 0, plain 3006 lost 0, unknown 0, both 0 ms , gap 15 ms, load 4.7, late 5 ms, +3.2 81 SOLO(b); +24.3 82 PAIR(b); no person
+ok   f5/at-replica run 41, 33 s: confirmed 870 missing 0, plain 3154 lost 0, unknown 0, both 0 ms , gap 17 ms, load 3.7, late 4 ms, +3.6 83 SOLO(b); +24.7 84 PAIR(b); no person
+41 runs, 0 failed
+== test/witness-faults.py f6:18 f8:10
+witness faults: Docker version 29.7.2, build a7dcaa6, image valkey/valkey:9.2, 2026-12-25T19:20:48Z
+# tool: duetwitness 0.1.0, python 3.9.6
+# host: Darwin 25.5.0 arm64, 10 CPUs
+# runtime: engine 29.7.2, Docker Desktop, kernel 7.0.12-linuxkit, 10 CPUs, 8319504384 B memory
+# image id sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91 linux/arm64
+# other containers running when this rig started: 57
+ok   f6/solo run 1, 23 s: confirmed 758 missing 0, plain 1327 lost 0, unknown 1, both 0 ms , gap 7789 ms, load 8.7, late 19 ms, +2.8 3 SOLO(a); +15.7 4 PAIR(a); no person
+ok   f6/pair run 2, 29 s: confirmed 1350 missing 0, plain 1680 lost 0, unknown 4, both 0 ms , gap 8436 ms, load 9.2, late 5 ms, +2.3 5 SOLO(a); +6.3 6 PAIR(a); +18.8 7 SOLO(a); +21.8 8 PAIR(a); no person
+ok   f6/pair-late run 3, 26 s: confirmed 889 missing 0, plain 1827 lost 0, unknown 4, both 0 ms , gap 3542 ms, load 9.4, late 16 ms, +2.6 9 SOLO(a); +9.2 10 SOLO(a); +19.2 11 PAIR(a); no person late=status 409, done None
+ok   f6/promote run 4, 36 s: confirmed 781 missing 0, plain 1376 lost 0, unknown 4, both 0 ms , gap 20534 ms, load 10.0, late 13 ms, +5.0 12 SOLO(b); +28.5 13 PAIR(b); rejoin a
+ok   f6/promote-late run 5, 22 s: confirmed 1390 missing 0, plain 2043 lost 0, unknown 1, both 0 ms , gap 107 ms, load 10.5, late 24 ms, +5.7 14 SOLO(b); +8.7 15 PAIR(b); no person late=status 409, done None
+ok   f6/finish run 6, 10 s: confirmed 776 missing 0, plain 777 lost 0, unknown 0, both 0 ms , gap 441 ms, load 10.5, late 3 ms, +0.1 16 SWITCHING(b); +1.4 17 PAIR(a); no person
+ok   f6/solo run 7, 23 s: confirmed 696 missing 0, plain 1370 lost 0, unknown 1, both 0 ms , gap 8079 ms, load 11.7, late 17 ms, +3.5 18 SOLO(a); +16.4 19 PAIR(a); no person
+ok   f6/pair run 8, 31 s: confirmed 1393 missing 0, plain 1810 lost 0, unknown 4, both 0 ms , gap 8439 ms, load 11.4, late 10 ms, +2.9 20 SOLO(a); +6.9 21 PAIR(a); +19.3 22 SOLO(a); +23.3 23 PAIR(a); no person
+ok   f6/pair-late run 9, 27 s: confirmed 1000 missing 0, plain 1915 lost 0, unknown 4, both 0 ms , gap 3536 ms, load 11.5, late 6 ms, +2.8 24 SOLO(a); +9.4 25 SOLO(a); +19.4 26 PAIR(a); no person late=status 409, done None
+ok   f6/promote run 10, 34 s: confirmed 813 missing 0, plain 1261 lost 0, unknown 4, both 0 ms , gap 19958 ms, load 11.5, late 17 ms, +4.4 27 SOLO(b); +27.0 28 PAIR(b); rejoin a
+ok   f6/promote-late run 11, 22 s: confirmed 1286 missing 0, plain 1942 lost 0, unknown 1, both 0 ms , gap 1143 ms, load 9.9, late 4 ms, +6.4 29 SOLO(b); +9.5 30 PAIR(b); no person late=status 409, done None
+ok   f6/finish run 12, 10 s: confirmed 756 missing 0, plain 756 lost 0, unknown 0, both 0 ms , gap 856 ms, load 10.3, late 8 ms, +0.1 31 SWITCHING(b); +1.9 32 PAIR(a); no person
+ok   f6/solo run 13, 25 s: confirmed 838 missing 0, plain 1497 lost 0, unknown 1, both 0 ms , gap 8756 ms, load 7.6, late 3 ms, +3.6 33 SOLO(a); +17.5 34 PAIR(a); no person
+ok   f6/pair run 14, 32 s: confirmed 1455 missing 0, plain 1937 lost 0, unknown 4, both 0 ms , gap 8426 ms, load 6.8, late 8 ms, +2.6 35 SOLO(a); +6.6 36 PAIR(a); +19.0 37 SOLO(a); +24.0 38 PAIR(a); no person
+ok   f6/pair-late run 15, 26 s: confirmed 910 missing 0, plain 1904 lost 0, unknown 4, both 0 ms , gap 3558 ms, load 8.0, late 5 ms, +2.1 39 SOLO(a); +8.6 40 SOLO(a); +18.6 41 PAIR(a); no person late=status 409, done None
+ok   f6/promote run 16, 34 s: confirmed 756 missing 0, plain 1193 lost 0, unknown 2, both 0 ms , gap 20329 ms, load 8.2, late 7 ms, +4.8 42 SOLO(b); +26.3 43 PAIR(b); rejoin a
+ok   f6/promote-late run 17, 23 s: confirmed 1400 missing 0, plain 2049 lost 0, unknown 1, both 0 ms , gap 1169 ms, load 10.4, late 7 ms, +6.5 44 SOLO(b); +10.6 45 PAIR(b); no person late=status 409, done None
+ok   f6/finish run 18, 10 s: confirmed 768 missing 0, plain 770 lost 0, unknown 0, both 0 ms , gap 641 ms, load 12.0, late 6 ms, +0.1 46 SWITCHING(b); +1.9 47 PAIR(a); no person
+ok   f8/early run 19, 48 s: confirmed 1165 missing 0, plain 1329 lost 0, unknown 3, both 0 ms , gap 33284 ms, load 10.1, late 10 ms, +32.7 48 SOLO(a); +40.4 49 PAIR(a); force a at_kill=PAIR cut_off_bytes=8568
+ok   f8/paired run 20, 44 s: confirmed 1464 missing 0, plain 2665 lost 0, unknown 6, both 0 ms , gap 14141 ms, load 8.6, late 66 ms, +5.8 50 SOLO(a); +7.8 51 PAIR(a); +12.8 52 SOLO(b); +35.9 53 PAIR(b); rejoin a replica_took_over=True at_kill=PAIR cut_off_bytes=8610
+ok   f8/early run 21, 49 s: confirmed 1143 missing 0, plain 1323 lost 0, unknown 3, both 0 ms , gap 34072 ms, load 7.6, late 8 ms, +33.0 54 SOLO(b); +41.1 55 PAIR(b); force b at_kill=PAIR cut_off_bytes=8568
+ok   f8/paired run 22, 45 s: confirmed 1493 missing 0, plain 2753 lost 0, unknown 6, both 0 ms , gap 14150 ms, load 8.3, late 8 ms, +6.5 56 SOLO(b); +8.5 57 PAIR(b); +13.2 58 SOLO(a); +38.2 59 PAIR(a); rejoin b replica_took_over=True at_kill=PAIR cut_off_bytes=8568
+ok   f8/early run 23, 48 s: confirmed 1128 missing 0, plain 1293 lost 0, unknown 4, both 0 ms , gap 31692 ms, load 7.1, late 12 ms, +32.1 60 SOLO(a); +41.5 61 PAIR(a); force a at_kill=PAIR cut_off_bytes=8610
+ok   f8/paired run 24, 44 s: confirmed 1544 missing 0, plain 2596 lost 0, unknown 6, both 0 ms , gap 14836 ms, load 8.7, late 9 ms, +7.5 62 SOLO(a); +8.5 63 PAIR(a); +13.5 64 SOLO(b); +36.5 65 PAIR(b); rejoin a replica_took_over=True at_kill=PAIR cut_off_bytes=8568
+ok   f8/early run 25, 50 s: confirmed 1227 missing 0, plain 1431 lost 0, unknown 4, both 0 ms , gap 31859 ms, load 10.7, late 12 ms, +6.3 66 SOLO(b); +33.4 67 SOLO(b); +42.5 68 PAIR(b); force b at_kill=SOLO cut_off_bytes=8652
+ok   f8/paired run 26, 44 s: confirmed 1520 missing 0, plain 2625 lost 0, unknown 6, both 0 ms , gap 14643 ms, load 8.5, late 24 ms, +7.0 69 SOLO(b); +8.0 70 PAIR(b); +12.7 71 SOLO(a); +36.8 72 PAIR(a); rejoin b replica_took_over=True at_kill=PAIR cut_off_bytes=8568
+ok   f8/early run 27, 48 s: confirmed 1137 missing 0, plain 1284 lost 0, unknown 3, both 0 ms , gap 33185 ms, load 9.8, late 38 ms, +32.4 73 SOLO(a); +40.3 74 PAIR(a); force a at_kill=PAIR cut_off_bytes=8442
+ok   f8/paired run 28, 44 s: confirmed 1475 missing 0, plain 2597 lost 0, unknown 6, both 0 ms , gap 14231 ms, load 11.0, late 17 ms, +7.5 75 SOLO(a); +8.4 76 PAIR(a); +13.4 77 SOLO(b); +36.5 78 PAIR(b); rejoin a replica_took_over=True at_kill=PAIR cut_off_bytes=8568
+28 runs, 0 failed
+== test/witness-faults.py f13:14 f11/pair:10 f11/flood:10
+witness faults: Docker version 29.7.2, build a7dcaa6, image valkey/valkey:9.2, 2026-12-25T19:22:27Z
+# tool: duetwitness 0.1.0, python 3.9.6
+# host: Darwin 25.5.0 arm64, 10 CPUs
+# runtime: engine 29.7.2, Docker Desktop, kernel 7.0.12-linuxkit, 10 CPUs, 8319504384 B memory
+# image id sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91 linux/arm64
+# other containers running when this rig started: 58
+ok   f13/p>r run 1, 35 s: confirmed 942 missing 0, plain 3349 lost 0, unknown 0, both 0 ms , gap 37 ms, load 10.7, late 37 ms, +3.8 3 SOLO(a); +26.8 4 PAIR(a); no person
+ok   f13/r>p run 2, 32 s: confirmed 736 missing 0, plain 3111 lost 0, unknown 0, both 0 ms , gap 29 ms, load 10.6, late 9 ms, +3.0 5 SOLO(a); +25.0 6 PAIR(a); no person
+ok   f13/agent-p>w run 3, 29 s: confirmed 2630 missing 0, plain 2631 lost 0, unknown 0, both 0 ms , gap 34 ms, load 12.2, late 18 ms, ; no person
+ok   f13/w>agent-p run 4, 30 s: confirmed 2762 missing 0, plain 2761 lost 0, unknown 0, both 0 ms , gap 17 ms, load 11.2, late 4 ms, ; no person
+ok   f13/agent-r>w run 5, 29 s: confirmed 2677 missing 0, plain 2672 lost 0, unknown 0, both 0 ms , gap 15 ms, load 11.9, late 3 ms, ; no person
+ok   f13/w>agent-r run 6, 29 s: confirmed 2655 missing 0, plain 2654 lost 0, unknown 0, both 0 ms , gap 30 ms, load 10.1, late 15 ms, ; no person
+ok   f13/link-loss-30 run 7, 29 s: confirmed 705 missing 0, plain 2810 lost 0, unknown 0, both 0 ms , gap 16 ms, load 8.6, late 9 ms, ; no person
+ok   f13/p>r run 8, 33 s: confirmed 864 missing 0, plain 3187 lost 0, unknown 0, both 0 ms , gap 20 ms, load 7.1, late 10 ms, +2.8 7 SOLO(a); +25.8 8 PAIR(a); no person
+ok   f13/r>p run 9, 33 s: confirmed 776 missing 0, plain 3198 lost 0, unknown 0, both 0 ms , gap 18 ms, load 8.0, late 5 ms, +3.5 9 SOLO(a); +25.5 10 PAIR(a); no person
+ok   f13/agent-p>w run 10, 30 s: confirmed 2745 missing 0, plain 2746 lost 0, unknown 0, both 0 ms , gap 16 ms, load 7.3, late 8 ms, ; no person
+ok   f13/w>agent-p run 11, 30 s: confirmed 2786 missing 0, plain 2785 lost 0, unknown 0, both 0 ms , gap 15 ms, load 10.4, late 11 ms, ; no person
+ok   f13/agent-r>w run 12, 29 s: confirmed 2727 missing 0, plain 2729 lost 0, unknown 0, both 0 ms , gap 18 ms, load 10.9, late 7 ms, ; no person
+ok   f13/w>agent-r run 13, 30 s: confirmed 2771 missing 0, plain 2773 lost 0, unknown 0, both 0 ms , gap 17 ms, load 9.8, late 8 ms, ; no person
+ok   f13/link-loss-30 run 14, 29 s: confirmed 656 missing 0, plain 2791 lost 0, unknown 0, both 0 ms , gap 74 ms, load 9.2, late 63 ms, ; no person
+ok   f11/pair run 15, 15 s: confirmed 1250 missing 0, plain 1251 lost 0, unknown 0, both 0 ms , gap 694 ms, load 8.6, late 8 ms, +0.1 11 SWITCHING(a); +2.4 12 PAIR(b); no person replayed=24 forged=20
+ok   f11/pair run 16, 14 s: confirmed 1211 missing 0, plain 1210 lost 0, unknown 0, both 0 ms , gap 51 ms, load 9.2, late 4 ms, +0.1 13 SWITCHING(b); +0.9 14 PAIR(a); no person replayed=27 forged=20
+ok   f11/pair run 17, 16 s: confirmed 1335 missing 0, plain 1334 lost 0, unknown 0, both 0 ms , gap 924 ms, load 8.1, late 5 ms, +0.1 15 SWITCHING(a); +2.9 16 PAIR(b); no person replayed=27 forged=20
+ok   f11/pair run 18, 16 s: confirmed 1384 missing 0, plain 1385 lost 0, unknown 0, both 0 ms , gap 276 ms, load 7.6, late 8 ms, +0.1 17 SWITCHING(b); +2.7 18 PAIR(a); no person replayed=27 forged=20
+ok   f11/pair run 19, 15 s: confirmed 1332 missing 0, plain 1332 lost 0, unknown 0, both 0 ms , gap 174 ms, load 7.7, late 9 ms, +0.1 19 SWITCHING(a); +2.1 20 PAIR(b); no person replayed=27 forged=20
+ok   f11/pair run 20, 16 s: confirmed 1327 missing 0, plain 1330 lost 0, unknown 0, both 0 ms , gap 496 ms, load 7.6, late 2 ms, +0.1 21 SWITCHING(b); +2.3 22 PAIR(a); no person replayed=27 forged=20
+ok   f11/pair run 21, 15 s: confirmed 1328 missing 0, plain 1326 lost 0, unknown 0, both 0 ms , gap 425 ms, load 8.3, late 3 ms, +0.1 23 SWITCHING(a); +2.1 24 PAIR(b); no person replayed=27 forged=20
+ok   f11/pair run 22, 16 s: confirmed 1307 missing 0, plain 1305 lost 0, unknown 0, both 0 ms , gap 760 ms, load 7.6, late 6 ms, +0.1 25 SWITCHING(b); +2.3 26 PAIR(a); no person replayed=27 forged=20
+ok   f11/pair run 23, 14 s: confirmed 1203 missing 0, plain 1200 lost 0, unknown 0, both 0 ms , gap 666 ms, load 7.0, late 10 ms, +0.1 27 SWITCHING(a); +1.6 28 PAIR(b); no person replayed=27 forged=20
+ok   f11/pair run 24, 15 s: confirmed 1201 missing 0, plain 1199 lost 0, unknown 0, both 0 ms , gap 954 ms, load 7.1, late 4 ms, +0.1 29 SWITCHING(b); +2.2 30 PAIR(a); no person replayed=27 forged=20
+ok   f11/flood run 25, 46 s: confirmed 1154 missing 0, plain 3049 lost 0, unknown 4, both 0 ms , gap 14463 ms, load 8.7, late 6 ms, +7.5 31 SOLO(b); +38.5 32 PAIR(b); rejoin a flood=2229/s replayed=66882
+ok   f11/flood run 26, 44 s: confirmed 1049 missing 0, plain 2804 lost 0, unknown 4, both 0 ms , gap 14869 ms, load 10.1, late 14 ms, +7.8 33 SOLO(a); +36.9 34 PAIR(a); rejoin b flood=1865/s replayed=55961
+ok   f11/flood run 27, 46 s: confirmed 1150 missing 0, plain 3041 lost 0, unknown 4, both 0 ms , gap 14375 ms, load 9.3, late 17 ms, +7.4 35 SOLO(b); +38.4 36 PAIR(b); rejoin a flood=1691/s replayed=50759
+ok   f11/flood run 28, 46 s: confirmed 1206 missing 0, plain 3002 lost 0, unknown 4, both 0 ms , gap 14752 ms, load 10.4, late 17 ms, +7.7 37 SOLO(a); +37.8 38 PAIR(a); rejoin b flood=1919/s replayed=57595
+ok   f11/flood run 29, 45 s: confirmed 1159 missing 0, plain 2953 lost 0, unknown 4, both 0 ms , gap 14293 ms, load 10.6, late 9 ms, +7.2 39 SOLO(b); +37.3 40 PAIR(b); rejoin a flood=1916/s replayed=57499
+ok   f11/flood run 30, 45 s: confirmed 1152 missing 0, plain 2952 lost 0, unknown 4, both 0 ms , gap 14311 ms, load 10.5, late 13 ms, +7.2 41 SOLO(a); +37.3 42 PAIR(a); rejoin b flood=1793/s replayed=53806
+ok   f11/flood run 31, 45 s: confirmed 1160 missing 0, plain 2919 lost 0, unknown 4, both 0 ms , gap 14594 ms, load 8.8, late 4 ms, +7.6 43 SOLO(b); +37.6 44 PAIR(b); rejoin a flood=2074/s replayed=62234
+ok   f11/flood run 32, 46 s: confirmed 1153 missing 0, plain 3043 lost 0, unknown 4, both 0 ms , gap 14384 ms, load 8.0, late 10 ms, +7.4 45 SOLO(a); +38.4 46 PAIR(a); rejoin b flood=2108/s replayed=63241
+ok   f11/flood run 33, 45 s: confirmed 1165 missing 0, plain 2912 lost 0, unknown 2, both 0 ms , gap 14691 ms, load 6.7, late 4 ms, +7.7 47 SOLO(b); +36.7 48 PAIR(b); rejoin a flood=1852/s replayed=55569
+ok   f11/flood run 34, 44 s: confirmed 1037 missing 0, plain 2834 lost 0, unknown 4, both 0 ms , gap 14283 ms, load 7.1, late 8 ms, +7.3 49 SOLO(a); +37.3 50 PAIR(a); rejoin b flood=2146/s replayed=64381
+34 runs, 0 failed
+== test/witness-faults.py f10/both:6 f2-120/link-cut:2 f2-120/links-up:2
+witness faults: Docker version 29.7.2, build a7dcaa6, image valkey/valkey:9.2, 2026-12-25T19:24:10Z
+# tool: duetwitness 0.1.0, python 3.9.6
+# host: Darwin 25.5.0 arm64, 10 CPUs
+# runtime: engine 29.7.2, Docker Desktop, kernel 7.0.12-linuxkit, 10 CPUs, 8319504384 B memory
+# image id sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91 linux/arm64
+# other containers running when this rig started: 58
+ok   f10/both run 1, 54 s: confirmed 1912 missing 0, plain 5324 lost 0, unknown 0, both 0 ms , gap 19 ms, load 10.9, late 9 ms, 5 PAIR(a); no person primary_200=a init_answer=recorded generation 4, SOLO(a). The agents take it from here, see `duetwitness status` frozen=True
+ok   f10/both run 2, 55 s: confirmed 2043 missing 0, plain 5427 lost 0, unknown 0, both 0 ms , gap 16 ms, load 7.2, late 7 ms, 5 PAIR(a); no person primary_200=a init_answer=recorded generation 4, SOLO(a). The agents take it from here, see `duetwitness status` frozen=True
+ok   f10/both run 3, 54 s: confirmed 1972 missing 0, plain 5325 lost 0, unknown 0, both 0 ms , gap 16 ms, load 8.2, late 7 ms, 5 PAIR(a); no person primary_200=a init_answer=recorded generation 4, SOLO(a). The agents take it from here, see `duetwitness status` frozen=True
+ok   f10/both run 4, 55 s: confirmed 1977 missing 0, plain 5432 lost 0, unknown 0, both 0 ms , gap 20 ms, load 9.8, late 10 ms, 5 PAIR(a); no person primary_200=a init_answer=recorded generation 4, SOLO(a). The agents take it from here, see `duetwitness status` frozen=True
+ok   f10/both run 5, 55 s: confirmed 2078 missing 0, plain 5443 lost 0, unknown 0, both 0 ms , gap 15 ms, load 7.6, late 9 ms, 5 PAIR(a); no person primary_200=a init_answer=recorded generation 4, SOLO(a). The agents take it from here, see `duetwitness status` frozen=True
+ok   f10/both run 6, 54 s: confirmed 1957 missing 0, plain 5331 lost 0, unknown 0, both 0 ms , gap 18 ms, load 7.6, late 7 ms, 5 PAIR(a); no person primary_200=a init_answer=recorded generation 4, SOLO(a). The agents take it from here, see `duetwitness status` frozen=True
+ok   f2-120/link-cut run 7, 146 s: confirmed 815 missing 0, plain 13501 lost 231, unknown 69, both 36 ms {"a": 231, "b": 4}, gap 15477 ms, load 8.7, late 14 ms, +5.5 3 SOLO(b); +138.5 4 PAIR(b); rejoin a took_over=True
+ok   f2-120/link-cut run 8, 147 s: confirmed 828 missing 0, plain 13535 lost 197, unknown 103, both 32 ms {"a": 3, "b": 197}, gap 15240 ms, load 9.3, late 18 ms, +5.2 5 SOLO(a); +139.3 6 PAIR(a); rejoin b took_over=True
+ok   f2-120/links-up run 9, 148 s: confirmed 868 missing 0, plain 13509 lost 0, unknown 105, both 0 ms , gap 14480 ms, load 7.4, late 10 ms, +4.5 7 SOLO(b); +139.5 8 PAIR(b); rejoin a took_over=True
+ok   f2-120/links-up run 10, 148 s: confirmed 899 missing 0, plain 13121 lost 0, unknown 105, both 0 ms , gap 15473 ms, load 3.7, late 8 ms, +5.5 9 SOLO(a); +139.5 10 PAIR(a); rejoin b took_over=True
+10 runs, 0 failed
+== test/witness-faults.py switch-lost:20
+witness faults: Docker version 29.7.2, build a7dcaa6, image valkey/valkey:9.2, 2026-12-25T19:29:37Z
+# tool: duetwitness 0.1.0, python 3.9.6
+# host: Darwin 25.5.0 arm64, 10 CPUs
+# runtime: engine 29.7.2, Docker Desktop, kernel 7.0.12-linuxkit, 10 CPUs, 8319504384 B memory
+# image id sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91 linux/arm64
+# other containers running when this rig started: 58
+ok   switch-lost/force-primary run 1, 29 s: confirmed 371 missing 0, plain 1536 lost 0, unknown 2, both 0 ms , gap 12016 ms, load 9.0, late 4 ms, +0.1 3 SWITCHING(a); +11.8 1004 SOLO(a); +21.1 1005 PAIR(a); no person failover_state=['failover-in-progress'] forced_after=1.4
+ok   switch-lost/force-replica run 2, 42 s: confirmed 342 missing 0, plain 1801 lost 0, unknown 4, both 0 ms , gap 22710 ms, load 7.9, late 8 ms, +0.1 1006 SWITCHING(a); +12.4 2007 SOLO(b); +34.2 2008 PAIR(b); rejoin a failover_state=['no-failover'] forced_after=11.8
+ok   switch-lost/force-primary run 3, 29 s: confirmed 335 missing 0, plain 1489 lost 0, unknown 2, both 0 ms , gap 13019 ms, load 8.3, late 11 ms, +0.1 2009 SWITCHING(b); +13.2 3010 SOLO(b); +22.0 3011 PAIR(b); no person failover_state=['failover-in-progress'] forced_after=1.8
+ok   switch-lost/force-replica run 4, 41 s: confirmed 318 missing 0, plain 1748 lost 0, unknown 4, both 0 ms , gap 22363 ms, load 6.9, late 11 ms, +0.1 3012 SWITCHING(b); +12.4 4013 SOLO(a); +34.2 4014 PAIR(a); rejoin b failover_state=['no-failover'] forced_after=11.8
+ok   switch-lost/force-primary run 5, 28 s: confirmed 309 missing 0, plain 1456 lost 0, unknown 2, both 0 ms , gap 12022 ms, load 8.6, late 7 ms, +0.1 4015 SWITCHING(a); +11.8 5016 SOLO(a); +20.4 5017 PAIR(a); no person failover_state=['failover-in-progress'] forced_after=1.6
+ok   switch-lost/force-replica run 6, 44 s: confirmed 361 missing 0, plain 1969 lost 0, unknown 4, both 0 ms , gap 22438 ms, load 9.2, late 6 ms, +0.1 5018 SWITCHING(a); +12.4 6019 SOLO(b); +36.1 6020 PAIR(b); rejoin a failover_state=['no-failover'] forced_after=11.7
+ok   switch-lost/force-primary run 7, 28 s: confirmed 308 missing 0, plain 1445 lost 0, unknown 2, both 0 ms , gap 12009 ms, load 10.1, late 11 ms, +0.1 6021 SWITCHING(b); +12.8 7022 SOLO(b); +20.8 7023 PAIR(b); no person failover_state=['failover-in-progress'] forced_after=1.1
+ok   switch-lost/force-replica run 8, 44 s: confirmed 378 missing 0, plain 1939 lost 0, unknown 6, both 0 ms , gap 23398 ms, load 9.3, late 15 ms, +0.1 7024 SWITCHING(b); +12.8 8025 SOLO(a); +36.7 8026 PAIR(a); rejoin b failover_state=['no-failover'] forced_after=11.9
+ok   switch-lost/force-primary run 9, 30 s: confirmed 347 missing 0, plain 1619 lost 0, unknown 2, both 0 ms , gap 12021 ms, load 10.4, late 14 ms, +0.1 8027 SWITCHING(a); +12.2 9028 SOLO(a); +21.6 9029 PAIR(a); no person failover_state=['failover-in-progress'] forced_after=1.3
+ok   switch-lost/force-replica run 10, 45 s: confirmed 399 missing 0, plain 2033 lost 0, unknown 2, both 0 ms , gap 22957 ms, load 10.6, late 8 ms, +0.1 9030 SWITCHING(a); +13.1 10031 SOLO(b); +36.7 10032 PAIR(b); rejoin a failover_state=['no-failover'] forced_after=11.6
+ok   switch-lost/force-primary run 11, 29 s: confirmed 293 missing 0, plain 1423 lost 0, unknown 2, both 0 ms , gap 13011 ms, load 11.4, late 4 ms, +0.1 10033 SWITCHING(b); +12.5 11034 SOLO(b); +21.3 11035 PAIR(b); no person failover_state=['failover-in-progress'] forced_after=1.8
+ok   switch-lost/force-replica run 12, 42 s: confirmed 327 missing 0, plain 1804 lost 0, unknown 4, both 0 ms , gap 22682 ms, load 9.8, late 10 ms, +0.1 11036 SWITCHING(b); +12.8 12037 SOLO(a); +34.6 12038 PAIR(a); rejoin b failover_state=['no-failover'] forced_after=11.9
+ok   switch-lost/force-primary run 13, 28 s: confirmed 308 missing 0, plain 1476 lost 0, unknown 2, both 0 ms , gap 12023 ms, load 9.5, late 5 ms, +0.1 12039 SWITCHING(a); +12.6 13040 SOLO(a); +21.1 13041 PAIR(a); no person failover_state=['failover-in-progress'] forced_after=1.5
+ok   switch-lost/force-replica run 14, 44 s: confirmed 415 missing 0, plain 2050 lost 0, unknown 4, both 0 ms , gap 22476 ms, load 8.7, late 10 ms, +0.1 13042 SWITCHING(a); +12.7 14043 SOLO(b); +37.4 14044 PAIR(b); rejoin a failover_state=['no-failover'] forced_after=11.7
+ok   switch-lost/force-primary run 15, 28 s: confirmed 309 missing 0, plain 1468 lost 0, unknown 2, both 0 ms , gap 12011 ms, load 7.3, late 4 ms, +0.1 14045 SWITCHING(b); +12.1 15046 SOLO(b); +20.6 15047 PAIR(b); no person failover_state=['failover-in-progress'] forced_after=1.6
+ok   switch-lost/force-replica run 16, 42 s: confirmed 342 missing 0, plain 1840 lost 0, unknown 4, both 0 ms , gap 22421 ms, load 7.3, late 5 ms, +0.1 15048 SWITCHING(b); +12.7 16049 SOLO(a); +34.5 16050 PAIR(a); rejoin b failover_state=['no-failover'] forced_after=11.8
+ok   switch-lost/force-primary run 17, 28 s: confirmed 293 missing 0, plain 1413 lost 0, unknown 2, both 0 ms , gap 12013 ms, load 7.1, late 7 ms, +0.1 16051 SWITCHING(a); +12.4 17052 SOLO(a); +20.7 17053 PAIR(a); no person failover_state=['failover-in-progress'] forced_after=1.3
+ok   switch-lost/force-replica run 18, 43 s: confirmed 335 missing 0, plain 1822 lost 0, unknown 4, both 0 ms , gap 23277 ms, load 6.0, late 5 ms, +0.1 17054 SWITCHING(a); +13.1 18055 SOLO(b); +35.1 18056 PAIR(b); rejoin a failover_state=['no-failover'] forced_after=12.0
+ok   switch-lost/force-primary run 19, 29 s: confirmed 299 missing 0, plain 1405 lost 0, unknown 2, both 0 ms , gap 13025 ms, load 5.8, late 5 ms, +0.1 18057 SWITCHING(b); +12.5 19058 SOLO(b); +21.1 19059 PAIR(b); no person failover_state=['failover-in-progress'] forced_after=1.6
+ok   switch-lost/force-replica run 20, 44 s: confirmed 372 missing 0, plain 1891 lost 0, unknown 2, both 0 ms , gap 23012 ms, load 4.2, late 6 ms, +0.1 19060 SWITCHING(b); +12.7 20061 SOLO(a); +36.5 20062 PAIR(a); rejoin b failover_state=['no-failover'] forced_after=11.7
+20 runs, 0 failed
+== test/witness-faults.py switch-unheard:20
+witness faults: Docker version 29.7.2, build a7dcaa6, image valkey/valkey:9.2, 2026-12-25T19:34:54Z
+# tool: duetwitness 0.1.0, python 3.9.6
+# host: Darwin 25.5.0 arm64, 10 CPUs
+# runtime: engine 29.7.2, Docker Desktop, kernel 7.0.12-linuxkit, 10 CPUs, 8319504384 B memory
+# image id sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91 linux/arm64
+# other containers running when this rig started: 52
+ok   switch-unheard/answer-lost run 1, 12 s: confirmed 339 missing 0, plain 919 lost 0, unknown 1, both 0 ms , gap 1023 ms, load 10.0, late 3 ms, +0.1 3 SWITCHING(a); +2.5 4 PAIR(b); no person ended_after=2.1
+ok   switch-unheard/answer-lost run 2, 13 s: confirmed 340 missing 0, plain 898 lost 0, unknown 1, both 0 ms , gap 2041 ms, load 10.5, late 6 ms, +0.1 5 SWITCHING(b); +3.2 6 PAIR(a); no person ended_after=1.7
+ok   switch-unheard/answer-lost run 3, 12 s: confirmed 344 missing 0, plain 944 lost 0, unknown 1, both 0 ms , gap 1036 ms, load 10.6, late 7 ms, +0.1 7 SWITCHING(a); +3.0 8 PAIR(b); no person ended_after=1.9
+ok   switch-unheard/answer-lost run 4, 13 s: confirmed 355 missing 0, plain 987 lost 0, unknown 1, both 0 ms , gap 1068 ms, load 10.4, late 2 ms, +0.1 9 SWITCHING(b); +3.0 10 PAIR(a); no person ended_after=2.5
+ok   switch-unheard/answer-lost run 5, 14 s: confirmed 350 missing 0, plain 990 lost 0, unknown 1, both 0 ms , gap 2049 ms, load 11.0, late 7 ms, +0.1 11 SWITCHING(a); +4.1 12 PAIR(b); no person ended_after=2.7
+ok   switch-unheard/answer-lost run 6, 12 s: confirmed 349 missing 0, plain 964 lost 0, unknown 1, both 0 ms , gap 1073 ms, load 11.4, late 3 ms, +0.1 13 SWITCHING(b); +3.1 14 PAIR(a); no person ended_after=2.2
+ok   switch-unheard/answer-lost run 7, 13 s: confirmed 322 missing 0, plain 968 lost 0, unknown 1, both 0 ms , gap 2054 ms, load 11.4, late 3 ms, +0.1 15 SWITCHING(a); +3.7 16 PAIR(b); no person ended_after=2.4
+ok   switch-unheard/answer-lost run 8, 13 s: confirmed 338 missing 0, plain 984 lost 0, unknown 1, both 0 ms , gap 1062 ms, load 10.2, late 3 ms, +0.1 17 SWITCHING(b); +3.4 18 PAIR(a); no person ended_after=2.1
+ok   switch-unheard/answer-lost run 9, 12 s: confirmed 363 missing 0, plain 974 lost 0, unknown 1, both 0 ms , gap 1027 ms, load 9.6, late 4 ms, +0.1 19 SWITCHING(a); +3.1 20 PAIR(b); no person ended_after=2.3
+ok   switch-unheard/answer-lost run 10, 14 s: confirmed 334 missing 0, plain 993 lost 0, unknown 1, both 0 ms , gap 2018 ms, load 9.4, late 4 ms, +0.1 21 SWITCHING(b); +4.6 22 PAIR(a); no person ended_after=2.9
+ok   switch-unheard/answer-lost run 11, 11 s: confirmed 316 missing 0, plain 869 lost 0, unknown 1, both 0 ms , gap 1038 ms, load 9.5, late 5 ms, +0.1 23 SWITCHING(a); +2.6 24 PAIR(b); no person ended_after=2.1
+ok   switch-unheard/answer-lost run 12, 14 s: confirmed 361 missing 0, plain 984 lost 0, unknown 1, both 0 ms , gap 2041 ms, load 8.6, late 4 ms, +0.1 25 SWITCHING(b); +4.2 26 PAIR(a); no person ended_after=2.7
+ok   switch-unheard/answer-lost run 13, 13 s: confirmed 346 missing 0, plain 966 lost 0, unknown 1, both 0 ms , gap 2069 ms, load 8.3, late 3 ms, +0.1 27 SWITCHING(a); +4.4 28 PAIR(b); no person ended_after=2.9
+ok   switch-unheard/answer-lost run 14, 13 s: confirmed 363 missing 0, plain 993 lost 0, unknown 1, both 0 ms , gap 1072 ms, load 8.2, late 2 ms, +0.1 29 SWITCHING(b); +3.5 30 PAIR(a); no person ended_after=2.5
+ok   switch-unheard/answer-lost run 15, 13 s: confirmed 304 missing 0, plain 955 lost 0, unknown 1, both 0 ms , gap 2071 ms, load 7.7, late 5 ms, +0.1 31 SWITCHING(a); +4.3 32 PAIR(b); no person ended_after=2.7
+ok   switch-unheard/answer-lost run 16, 13 s: confirmed 357 missing 0, plain 990 lost 0, unknown 1, both 0 ms , gap 1091 ms, load 7.5, late 3 ms, +0.1 33 SWITCHING(b); +3.1 34 PAIR(a); no person ended_after=2.3
+ok   switch-unheard/answer-lost run 17, 13 s: confirmed 332 missing 0, plain 962 lost 0, unknown 1, both 0 ms , gap 2102 ms, load 6.9, late 3 ms, +0.1 35 SWITCHING(a); +4.2 36 PAIR(b); no person ended_after=2.4
+ok   switch-unheard/answer-lost run 18, 14 s: confirmed 336 missing 0, plain 989 lost 0, unknown 1, both 0 ms , gap 2006 ms, load 6.7, late 2 ms, +0.1 37 SWITCHING(b); +4.1 38 PAIR(a); no person ended_after=3.1
+ok   switch-unheard/answer-lost run 19, 12 s: confirmed 349 missing 0, plain 963 lost 0, unknown 1, both 0 ms , gap 1018 ms, load 7.1, late 2 ms, +0.1 39 SWITCHING(a); +3.2 40 PAIR(b); no person ended_after=2.2
+ok   switch-unheard/answer-lost run 20, 14 s: confirmed 347 missing 0, plain 1026 lost 0, unknown 1, both 0 ms , gap 2034 ms, load 7.1, late 3 ms, +0.1 41 SWITCHING(b); +4.6 42 PAIR(a); no person ended_after=2.8
+20 runs, 0 failed

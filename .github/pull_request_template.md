@@ -10,6 +10,6 @@ List commands, runtime versions and results. Include a refusal or interrupted ru
 
 Which data or roles can change? How does the operator check and reverse the change?
 
-- [ ] No automatic promotion or unreviewed write routing
+- [ ] No automatic promotion outside `bin/duetwitness`, and no unreviewed write routing
 - [ ] New output and documentation contain no secrets or private data
 - [ ] Updated tests and English or Korean instructions where relevant

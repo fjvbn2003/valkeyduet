@@ -1,0 +1,151 @@
+Excerpts behind witness.md, from runs that are not counted there. They were made with an earlier bin/duetwitness
+(SHA-256 b6ae40c08caaed692153b22c87f400af9d77e422c48462f847cadda23bb3f68b) and not repeated.
+Command: test/witness-faults.py --keep-all f4/isolated:1 f4/link-cut:1 f2-30/isolated:2 f10/stale-only:1
+f12/agent-dead:2 f2-vm/isolated:1. The headings and the short lines before each excerpt were added.
+Seconds count from the fault, on one clock for all parts. "Lag" is what INFO of the old primary says about its replica.
+
+== f4/isolated, run 1. Both nodes accepted writes for 0 ms, 0 confirmed writes missing, 446 plain writes lost
+marks: fault +0.0, cut +0.2, step +0.5
+-- agent of the old primary, node a
+    +1.748  witness: no answer (timed out)
+    +4.757  cut off client traffic: no contact with the replica and the witness for 5 s
+   +81.130  witness answers
+   +81.132  record: generation 3, SOLO(b)
+   +81.132  give up the primary role: the record is generation 3, SOLO(b)
+   +84.576  admit client traffic again
+   +85.230  save the replica role
+   +85.234  note that this node has a copy of the primary
+   +87.290  record: generation 4, PAIR(b)
+-- agent of the new primary, node b
+    +5.223  detach from the silent primary and ask for PROMOTE
+    +5.226  ask for PROMOTE
+    +5.231  record: generation 3, SOLO(b)
+    +5.232  elected. Waiting 10 s since the detachment, for the old primary to close its gate
+   +15.226  become the primary
+-- Valkey of node a until it was closed
+     -0.93  master, gate closed True, lag 0
+     +0.40  master, gate closed True, lag -60
+     +0.80  master, gate closed True, lag -59
+     +1.81  master, gate closed True, lag -58
+     +2.72  master, gate closed True, lag -57
+     +3.73  master, gate closed True, lag -56
+     +4.75  master, gate closed True, lag -55
+    +84.60  slave, gate closed True, lag None
+
+== f4/link-cut, run 2. Both nodes accepted writes for 0 ms, 0 confirmed writes missing, 0 plain writes lost
+marks: fault +0.0, cut +0.2, step +0.6
+-- agent of the primary, node b
+    +3.023  ask for SOLO, to accept writes alone
+    +3.029  record: generation 5, SOLO(b)
+    +3.030  open the write gate
+   +81.927  close the write gate, to make the replica eligible
+   +81.945  ask for PAIR, the replica has everything
+   +81.951  record: generation 6, PAIR(b)
+
+== f2-30/isolated, run 3. Both nodes accepted writes for 11 ms, 0 confirmed writes missing, 113 plain writes lost
+marks: fault +0.0, resume +30.1
+-- agent of the old primary, node a
+   +30.127  cut off client traffic: no contact with the replica and the witness for 5 s
+   +31.641  witness: no answer (timed out)
+   +50.390  witness answers
+   +50.394  record: generation 3, SOLO(b)
+   +50.394  give up the primary role: the record is generation 3, SOLO(b)
+-- Valkey of node a after it was resumed
+    +30.13  master, gate closed True, lag 30
+
+== f2-30/isolated, run 4. Both nodes accepted writes for 14 ms, 0 confirmed writes missing, 112 plain writes lost
+marks: fault +0.0, resume +30.1
+-- agent of the old primary, node b
+   +30.112  cut off client traffic: no contact with the replica and the witness for 5 s
+   +31.631  witness: no answer (timed out)
+   +50.393  witness answers
+   +50.396  record: generation 5, SOLO(a)
+   +50.396  give up the primary role: the record is generation 5, SOLO(a)
+-- Valkey of node b after it was resumed
+    +30.12  master, gate closed True, lag 30
+
+== f10/stale-only, run 5. Both nodes accepted writes for 10539 ms, 0 confirmed writes missing, 2576 plain writes lost
+marks: fault +0.0, restored +6.8, healed +27.0
+-- agent of node a
+    +3.322  ask for SOLO, to accept writes alone
+    +3.327  record: generation 7, SOLO(a)
+    +3.329  open the write gate
+    +8.825  witness: no answer (timed out)
+   +27.576  witness answers, but: frozen
+   +27.578  CONFLICT: the witness has generation 7, SOLO(b) and this node applied generation 7, SOLO(a). One of them comes from an old copy of the witness. A person has to decide, see `duetwitness force`
+   +27.578  cut off client traffic: the witness has another record with the same generation
+   +49.586  witness answers
+   +49.589  record: generation 8, SOLO(b)
+   +49.589  give up the primary role: the record is generation 8, SOLO(b)
+-- agent of node b
+    +2.297  witness: no answer (timed out)
+    +7.017  witness answers
+    +7.017  detach from the silent primary and ask for PROMOTE
+    +7.020  ask for PROMOTE
+    +7.026  record: generation 7, SOLO(b)
+    +7.028  elected. Waiting 10 s since the detachment, for the old primary to close its gate
+   +17.022  become the primary
+   +28.028  witness answers, but: frozen
+   +50.066  witness answers
+   +50.070  record: generation 8, SOLO(b)
+-- duetwitness status, 20 s after every link worked again
+  record     generation 7, SOLO(b)   <-- the witness is frozen: a node has applied a newer or another record than this one. With one primary use `duetwitness init`, with two `duetwitness force`
+             no failover possible now
+  a          primary, 3100 keys, process b66b5bd7, offset 598214, applied generation 7, automatic, 0.2 s ago, closed to clients, may hold data of its own
+  b          primary, 3383 keys, process 8e0ba8e5, offset 609439, applied generation 7, automatic, 0.7 s ago
+             both nodes are running as primaries. Decide which data counts, then use `duetwitness force`
+  DEGRADED frozen not_paired two_primaries
+-- nodes that answered 200 on /primary: b, after force: b
+-- duetwitness init --primary: REFUSED: both nodes are running as primaries. Decide which data counts, then use `duetwitness force`
+
+== f12/agent-dead, run 6. Both nodes accepted writes for 14629 ms, 0 confirmed writes missing, 2838 plain writes lost
+marks: fault +0.0, hold +0.3
+-- the agent of node a is dead. Valkey of that node, every third change
+     -0.97  master, gate closed True, lag 0
+     +3.18  master, gate closed True, lag 3
+     +5.11  master, gate closed True, lag 2
+     +8.15  master, gate closed True, lag 5
+    +10.18  master, gate closed True, lag 1
+    +13.13  master, gate closed True, lag 4
+    +15.37  master, gate closed True, lag 0
+    +18.11  master, gate closed True, lag 3
+    +21.16  master, gate closed True, lag 6
+    +23.09  master, gate closed True, lag 2
+    +26.14  master, gate closed True, lag 5
+    +28.17  master, gate closed True, lag 1
+    +30.49  master, gate closed True, lag None
+
+== f12/agent-dead, run 7. Both nodes accepted writes for 11134 ms, 0 confirmed writes missing, 2087 plain writes lost
+marks: fault +0.0, hold +0.3
+-- the agent of node b is dead. Valkey of that node, every third change
+     -0.95  master, gate closed True, lag 0
+     +2.90  master, gate closed True, lag 3
+     +5.83  master, gate closed True, lag 6
+     +8.88  master, gate closed True, lag 9
+    +10.91  master, gate closed True, lag 2
+    +13.85  master, gate closed True, lag 5
+    +15.87  master, gate closed True, lag 1
+    +18.82  master, gate closed True, lag 4
+    +21.45  master, gate closed True, lag 0
+    +23.89  master, gate closed True, lag 3
+    +26.83  master, gate closed True, lag 6
+    +29.88  master, gate closed True, lag 9
+
+== f2-vm/isolated, run 8. Both nodes accepted writes for 4523 ms, 0 confirmed writes missing, 544 plain writes lost
+marks: fault +0.0, resume +30.1
+-- agent of the old primary, node a
+   +31.610  witness: no answer (timed out)
+   +34.627  cut off client traffic: no contact with the replica and the witness for 5 s
+   +50.705  witness answers
+   +50.708  record: generation 3, SOLO(b)
+   +50.708  give up the primary role: the record is generation 3, SOLO(b)
+   +54.019  admit client traffic again
+   +54.325  save the replica role
+   +54.329  note that this node has a copy of the primary
+-- Valkey of node a after it was resumed
+    +30.11  master, gate closed True, lag 0
+    +30.21  master, gate closed True, lag 1
+    +31.23  master, gate closed True, lag 2
+    +32.24  master, gate closed True, lag 3
+    +33.15  master, gate closed True, lag 4
+    +34.15  master, gate closed True, lag 5

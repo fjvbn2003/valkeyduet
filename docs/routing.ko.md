@@ -56,7 +56,8 @@ curl -i http://127.0.0.1:8009/primary
 | `local_stale` | `--stale-after` 안에 끝난 조회가 없습니다. |
 | `split_brain` | 두 노드가 모두 프라이머리이고 서로 보입니다. 양쪽 모두 503을 답합니다. [한쪽을 고르세요](recovery.ko.md). |
 | `writes_blocked` | Valkey가 쓰기를 거부하거나(저장 실패, `maxmemory`, 복제본 부재) 붙잡아 두고 있습니다(`CLIENT PAUSE`). |
-| `local_only` | `up --for-rejoin`으로 연 노드입니다. |
+| `local_only` | `up --for-rejoin`으로 연 노드입니다. 중재 서버의 [에이전트](witness.ko.md#에이전트의-응답)가 답했다면 접속을 막은 노드입니다. |
+| `under_witness` | `up --witness`로 시작한 노드입니다. `serve` 대신 [에이전트](witness.ko.md)에 물어야 합니다. |
 | `synchronizing`, `link_down`, `no_primary`, `replication_id_mismatch` | 복제본이 상대를 따라가지 않습니다. |
 | `lag_exceeded`, `lag_unknown` | `--max-lag-bytes`를 지정했을 때, 너무 뒤처졌거나 프라이머리가 응답하지 않았습니다. |
 | `node_identity` | 상대 주소가 이 노드로 되돌아옵니다. |

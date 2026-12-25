@@ -389,6 +389,45 @@ class Poller(unittest.TestCase):
         # Only changes are logged.
         self.assertLessEqual(len(self.lines), 4)
 
+    def test_a_node_under_a_witness_is_never_offered_as_the_primary_here(self):
+        for marker, ready, reasons in ((lambda: True, False, ["under_witness"]), (lambda: False, True, []),
+                                       (mock.Mock(side_effect=SystemExit(2)), False, ["local_unavailable"])):
+            with self.subTest(reasons=reasons):
+                watch = self.watch(lambda args, side: node("primary", "a") if side == "local" else node("replica", "b"))
+                watch.read_marker, watch.marked = marker, None
+                time.sleep(0.3)
+                self.assertEqual(watch.state()["primary"], {"ready": ready, "reasons": reasons})
+                watch.stop.set()
+
+    def test_a_runtime_client_that_hangs_once_does_not_close_the_node_for_good(self):
+        """The first `exec ... cat duet.env` never returns. The node has to be served after its time limit."""
+        with tempfile.TemporaryDirectory() as d:
+            runtime = Path(d) / "docker"
+            runtime.write_text("#!/bin/sh\nif [ ! -e %s/hung ]; then : > %s/hung; exec sleep 60; fi\n"
+                               "printf 'PEER_HOST=b\\nPEER_PORT=6379\\n'\n" % (d, d))
+            runtime.chmod(0o755)
+            args = argparse.Namespace(name="n", runtime=str(runtime), interval=1, stale_after=1, max_lag_bytes=None,
+                                      listen=("127.0.0.1", 0))
+            seen = []
+
+            def serve(listener, state, stop):
+                listener.close()
+                end = time.monotonic() + 12
+                while time.monotonic() < end and not state()["primary"]["ready"]:
+                    time.sleep(0.05)
+                seen.append(state()["primary"])
+                stop.set()
+            before = [(n, signal.getsignal(n)) for n in (signal.SIGTERM, signal.SIGINT)]
+            facts = lambda args, side: node("primary", "a") if side == "local" else node("replica", "b")
+            try:
+                with mock.patch.dict(GLOBALS, http_loop=serve, check_facts=facts, say=lambda line: None):
+                    tool["cmd_serve"](args)
+            finally:
+                for n, handler in before:
+                    signal.signal(n, handler)
+            self.assertTrue((Path(d) / "hung").exists())
+            self.assertEqual(seen, [{"ready": True, "reasons": []}])
+
     def test_a_probe_is_limited_inside_the_container_too(self):
         args = argparse.Namespace(runtime="docker", name="n", connect_timeout=2)
         self.assertNotIn("timeout", tool["cli"](args, "peer"))

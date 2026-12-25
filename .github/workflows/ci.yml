@@ -27,7 +27,8 @@ defaults:
 jobs:
   lint:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    # The model of the witness protocol alone took 34 to 52 s of one CPU on three setups.
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -67,6 +68,32 @@ jobs:
         run: test/hostdir.sh
       - name: Compare manual role changes and a two-Sentinel majority
         run: make compare
+
+  # Automatic failover (experimental). Two Valkey nodes as containers, the witness and both
+  # agents as processes of the runner. RUNS=3 took 383 s on arm64 with Docker, about 31 s of
+  # it for each run. test/witness-faults.py is not run here. It works with Docker only.
+  witness:
+    name: witness (${{ matrix.runtime }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        runtime: [docker, podman]
+    env:
+      VALKEYDUET_RUNTIME: ${{ matrix.runtime }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Versions
+        run: |
+          python3 --version
+          "$VALKEYDUET_RUNTIME" --version
+          bin/valkeyduet --version
+          bin/duetwitness --version
+      - name: Automatic failover with a witness
+        run: RUNS=3 test/witness.sh
 
   # The files of examples/routing/ with the versions Ubuntu 24.04 packages. A part
   # that skips itself ends with status 77, so a missing program fails the step.

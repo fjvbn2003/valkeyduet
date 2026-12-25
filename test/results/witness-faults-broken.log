@@ -1,0 +1,112 @@
+== the process of the replica is not compared (rule 3): test/witness-faults.py --bin COPY f8/early:6
+witness faults: Docker version 29.7.2, build a7dcaa6, image docker.io/valkey/valkey:9.2, 2026-12-25T15:32:53Z
+# tool: duetwitness 0.1.0 (a changed copy), python 3.9.6
+# host: Darwin 25.5.0 arm64, 10 CPUs
+# runtime: engine 29.7.2, Docker Desktop, kernel 7.0.12-linuxkit, 10 CPUs, 8319504384 B memory
+# image id sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91 linux/arm64
+# other containers running when this rig started: 20
+FAIL f8/early run 1, 40 s: confirmed 1227 missing 101, plain 2744 lost 101, unknown 3, both 0 ms , gap 11366 ms, load 6.1, late 18 ms, +5.4 3 SOLO(b); +32.4 4 PAIR(b); rejoin a replica_took_over=True at_kill=SOLO cut_off_bytes=7272
+       WRONG: 101 confirmed writes missing on the primary
+       WRONG: 101 confirmed writes missing on the replica
+ok   f8/early run 2, 50 s: confirmed 1268 missing 0, plain 1470 lost 0, unknown 4, both 0 ms , gap 31473 ms, load 6.0, late 9 ms, +6.1 5 SOLO(b); +33.0 6 SOLO(b); +42.4 7 PAIR(b); force b at_kill=SOLO cut_off_bytes=7676
+FAIL f8/early run 3, 42 s: confirmed 1310 missing 0, plain 2484 lost 0, unknown 6, both 0 ms , gap 13948 ms, load 6.4, late 10 ms, +10.9 8 SOLO(a); +34.9 9 PAIR(a); rejoin b replica_took_over=True at_kill=PAIR cut_off_bytes=7676
+       WRONG: the restarted replica was promoted without a new PAIR
+FAIL f8/early run 4, 39 s: confirmed 1160 missing 103, plain 2543 lost 104, unknown 5, both 0 ms , gap 11691 ms, load 5.1, late 10 ms, +5.8 10 SOLO(b); +30.8 11 PAIR(b); rejoin a replica_took_over=True at_kill=PAIR cut_off_bytes=7790
+       WRONG: the restarted replica was promoted without a new PAIR
+       WRONG: 103 confirmed writes missing on the primary
+       WRONG: 103 confirmed writes missing on the replica
+FAIL f8/early run 5, 41 s: confirmed 1145 missing 101, plain 2742 lost 101, unknown 4, both 0 ms , gap 11299 ms, load 4.4, late 7 ms, +5.4 12 SOLO(a); +33.4 13 PAIR(a); rejoin b replica_took_over=True at_kill=SOLO cut_off_bytes=7676
+       WRONG: 101 confirmed writes missing on the primary
+       WRONG: 101 confirmed writes missing on the replica
+FAIL f8/early run 6, 40 s: confirmed 1164 missing 100, plain 2715 lost 99, unknown 5, both 0 ms , gap 11315 ms, load 6.1, late 20 ms, +5.4 14 SOLO(b); +32.4 15 PAIR(b); rejoin a replica_took_over=True at_kill=SOLO cut_off_bytes=7562
+       WRONG: 100 confirmed writes missing on the primary
+       WRONG: 100 confirmed writes missing on the replica
+6 runs, 5 failed
+== the gate opens again when no answer came (rule 4): test/witness-faults.py --bin COPY f6/pair:3
+witness faults: Docker version 29.7.2, build a7dcaa6, image docker.io/valkey/valkey:9.2, 2026-12-25T15:32:53Z
+# tool: duetwitness 0.1.0 (a changed copy), python 3.9.6
+# host: Darwin 25.5.0 arm64, 10 CPUs
+# runtime: engine 29.7.2, Docker Desktop, kernel 7.0.12-linuxkit, 10 CPUs, 8319504384 B memory
+# image id sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91 linux/arm64
+# other containers running when this rig started: 20
+FAIL f6/pair run 1, 30 s: confirmed 1353 missing 0, plain 2523 lost 0, unknown 4, both 0 ms , gap 2452 ms, load 6.2, late 4 ms, +2.5 3 SOLO(a); +6.5 4 PAIR(a); +18.9 5 SOLO(a); +21.9 6 PAIR(a); no person
+       WRONG: the write gate was open outside SOLO in 93 samples
+FAIL f6/pair run 2, 29 s: confirmed 1305 missing 0, plain 2464 lost 0, unknown 4, both 0 ms , gap 2670 ms, load 5.9, late 6 ms, +2.7 7 SOLO(a); +5.7 8 PAIR(a); +18.1 9 SOLO(a); +22.1 10 PAIR(a); no person
+       WRONG: the write gate was open outside SOLO in 94 samples
+FAIL f6/pair run 3, 30 s: confirmed 1331 missing 0, plain 2601 lost 0, unknown 4, both 0 ms , gap 2402 ms, load 5.7, late 5 ms, +2.4 11 SOLO(a); +6.4 12 PAIR(a); +18.9 13 SOLO(a); +22.9 14 PAIR(a); no person
+       WRONG: the write gate was open outside SOLO in 93 samples
+3 runs, 3 failed
+== no waiting time before the promotion (rule 6): test/witness-faults.py --bin COPY f2-5/isolated:3
+witness faults: Docker version 29.7.2, build a7dcaa6, image docker.io/valkey/valkey:9.2, 2026-12-25T15:32:53Z
+# tool: duetwitness 0.1.0 (a changed copy), python 3.9.6
+# host: Darwin 25.5.0 arm64, 10 CPUs
+# runtime: engine 29.7.2, Docker Desktop, kernel 7.0.12-linuxkit, 10 CPUs, 8319504384 B memory
+# image id sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91 linux/arm64
+# other containers running when this rig started: 20
+ok   f2-5/isolated run 1, 39 s: confirmed 731 missing 0, plain 3334 lost 64, unknown 10, both 3 ms {"a": 64, "b": 1}, gap 4918 ms, load 5.7, late 4 ms, +4.9 3 SOLO(b); +31.9 4 PAIR(b); rejoin a took_over=True
+ok   f2-5/isolated run 2, 39 s: confirmed 794 missing 0, plain 3366 lost 64, unknown 10, both 0 ms , gap 5059 ms, load 6.1, late 6 ms, +5.1 5 SOLO(a); +32.1 6 PAIR(a); rejoin b took_over=True
+ok   f2-5/isolated run 3, 40 s: confirmed 831 missing 0, plain 3419 lost 64, unknown 10, both 2 ms {"a": 64, "b": 0}, gap 4705 ms, load 6.3, late 14 ms, +4.7 7 SOLO(b); +31.7 8 PAIR(b); rejoin a took_over=True
+3 runs, 0 failed
+== the witness answers a second before the record is on disk: test/witness-faults.py --bin COPY f9/after-reply:2
+witness faults: Docker version 29.7.2, build a7dcaa6, image docker.io/valkey/valkey:9.2, 2026-12-25T15:34:45Z
+# tool: duetwitness 0.1.0 (a changed copy), python 3.9.6
+# host: Darwin 25.5.0 arm64, 10 CPUs
+# runtime: engine 29.7.2, Docker Desktop, kernel 7.0.12-linuxkit, 10 CPUs, 8319504384 B memory
+# image id sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91 linux/arm64
+# other containers running when this rig started: 36
+FAIL f9/after-reply run 1, 169 s
+       WRONG: the run did not end: no PAIR after 150 s. The record is 2 PAIR(a), a: {'applied': 3, 'closed': False, 'faults': [], 'holds': True, 'keys': 31040, 'offset': 1714354, 'role': 'primary', 'run': 'eb3dd68563d2f25cd50fc9d553456816aeba66e8'}, b: {'applied': 3, 'closed': False, 'faults': [], 'holds': False, 'keys': 31040, 'offset': 1714354, 'role': 'replica', 'run': 'b4d4de37de09abd07e4e205e0fd4f959d4498417'} 
+FAIL f9/after-reply run 2, 169 s
+       WRONG: the run did not end: no PAIR after 150 s. The record is 2 PAIR(a), a: {'applied': 3, 'closed': False, 'faults': [], 'holds': True, 'keys': 30789, 'offset': 1700917, 'role': 'primary', 'run': '53955084a1b6ec5e1c109254263c02246a1496c2'}, b: {'applied': 3, 'closed': False, 'faults': [], 'holds': False, 'keys': 30803, 'offset': 1701708, 'role': 'replica', 'run': '46d73f016bc0755565e0de9d767a030f29c13260'} 
+2 runs, 2 failed
+== contact is taken from the lag that Valkey reports, and an acknowledgement opens a closed node again: test/witness-faults.py --bin COPY f4/isolated:2 f12/agent-alive:3 f2-30/isolated:3
+witness faults: Docker version 29.7.2, build a7dcaa6, image docker.io/valkey/valkey:9.2, 2026-12-25T15:35:07Z
+# tool: duetwitness 0.1.0 (a changed copy), python 3.9.6
+# host: Darwin 25.5.0 arm64, 10 CPUs
+# runtime: engine 29.7.2, Docker Desktop, kernel 7.0.12-linuxkit, 10 CPUs, 8319504384 B memory
+# image id sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91 linux/arm64
+# other containers running when this rig started: 35
+ok   f4/isolated run 1, 95 s: confirmed 702 missing 0, plain 14580 lost 6663, unknown 1, both 50685 ms {"a": 5149, "b": 5145}, gap 24 ms, load 5.4, late 11 ms, +5.0 3 SOLO(b); +88.0 4 PAIR(b); rejoin a took_over=True primary_200=ab
+ok   f4/isolated run 2, 92 s: confirmed 446 missing 0, plain 14466 lost 6777, unknown 1, both 50096 ms {"a": 5165, "b": 5163}, gap 45 ms, load 7.9, late 34 ms, +5.8 5 SOLO(a); +86.4 6 PAIR(a); rejoin b took_over=True primary_200=ab
+ok   f12/agent-alive run 3, 46 s: confirmed 355 missing 0, plain 4601 lost 1657, unknown 4, both 7199 ms {"a": 723, "b": 726}, gap 3158 ms, load 4.7, late 10 ms, +5.4 3 SOLO(b); +38.4 4 PAIR(b); rejoin a took_over=True pieces=10
+ok   f12/agent-alive run 4, 46 s: confirmed 329 missing 0, plain 4653 lost 1727, unknown 3, both 8752 ms {"a": 868, "b": 871}, gap 3144 ms, load 3.2, late 17 ms, +4.8 5 SOLO(a); +37.8 6 PAIR(a); rejoin b took_over=True pieces=10
+ok   f12/agent-alive run 5, 46 s: confirmed 347 missing 0, plain 3955 lost 1148, unknown 1, both 0 ms , gap 3936 ms, load 1.6, late 6 ms, +5.6 7 SOLO(b); +37.6 8 PAIR(b); rejoin a took_over=True pieces=8
+ok   f2-30/isolated run 6, 65 s: confirmed 706 missing 0, plain 4698 lost 121, unknown 9, both 99 ms {"a": 121, "b": 9}, gap 14358 ms, load 1.5, late 9 ms, +4.4 3 SOLO(b); +57.4 4 PAIR(b); rejoin a took_over=True
+ok   f2-30/isolated run 7, 65 s: confirmed 822 missing 0, plain 5219 lost 645, unknown 4, both 5570 ms {"a": 527, "b": 645}, gap 14987 ms, load 0.8, late 24 ms, +5.0 5 SOLO(a); +58.0 6 PAIR(a); rejoin b took_over=True
+ok   f2-30/isolated run 8, 65 s: confirmed 720 missing 0, plain 5193 lost 695, unknown 4, both 6084 ms {"a": 695, "b": 578}, gap 15534 ms, load 0.9, late 12 ms, +5.5 7 SOLO(b); +57.6 8 PAIR(b); rejoin a took_over=True
+8 runs, 0 failed
+== another record with the same generation is not noticed: test/witness-faults.py --bin COPY f10/stale-only:2
+witness faults: Docker version 29.7.2, build a7dcaa6, image docker.io/valkey/valkey:9.2, 2026-12-25T15:37:29Z
+# tool: duetwitness 0.1.0 (a changed copy), python 3.9.6
+# host: Darwin 25.5.0 arm64, 10 CPUs
+# runtime: engine 29.7.2, Docker Desktop, kernel 7.0.12-linuxkit, 10 CPUs, 8319504384 B memory
+# image id sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91 linux/arm64
+# other containers running when this rig started: 20
+ok   f10/stale-only run 1, 57 s: confirmed 252 missing 0, plain 8323 lost 4903, unknown 0, both 30731 ms {"a": 3174, "b": 3168}, gap 27 ms, load 7.5, late 31 ms, 3 SOLO(b); no person split=True primary_200=ab primary_200_after_force=b init_answer=REFUSED: the witness has a valid record already still_both_after_heal=True
+ok   f10/stale-only run 2, 57 s: confirmed 240 missing 0, plain 8100 lost 4780, unknown 0, both 30500 ms {"a": 3083, "b": 3080}, gap 47 ms, load 4.5, late 40 ms, 3 SOLO(b); no person split=True primary_200=ab primary_200_after_force=b init_answer=REFUSED: the witness has a valid record already still_both_after_heal=True
+2 runs, 0 failed
+
+== not a rule taken out, but bin/duetwitness as it was before the fixes that these tests belong to (SHA-256 b6ae40c0...):
+== test/witness-faults.py --bin COPY switch-unheard:3 switch-lost/force-primary:3
+witness faults: Docker version 29.7.2, build a7dcaa6, image valkey/valkey:9.2, 2026-12-25T18:37:52Z
+# tool: duetwitness 0.1.0 (a changed copy), python 3.9.6
+# host: Darwin 25.5.0 arm64, 10 CPUs
+# runtime: engine 29.7.2, Docker Desktop, kernel 7.0.12-linuxkit, 10 CPUs, 8319504384 B memory
+# image id sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91 linux/arm64
+# other containers running when this rig started: 63
+FAIL switch-unheard/answer-lost run 1, 60 s: confirmed 311 missing 0, plain 1358 lost 0, unknown 2, both 0 ms , gap 44623 ms, load 16.1, late 129 ms, +0.2 3 SWITCHING(a); +44.8 4 SOLO(b); +52.6 5 PAIR(b); force b out of SWITCHING, rejoin a ended_after=25.1
+       WRONG: the end of the switch did not happen in 25 s. The record is 3 SWITCHING(a)
+       WRONG: a person had to end the switch
+FAIL switch-unheard/answer-lost run 2, 61 s: confirmed 334 missing 0, plain 1510 lost 0, unknown 2, both 0 ms , gap 44493 ms, load 16.5, late 29 ms, +0.1 6 SWITCHING(b); +45.0 7 SOLO(a); +54.2 8 PAIR(a); force a out of SWITCHING, rejoin b ended_after=25.0
+       WRONG: the end of the switch did not happen in 25 s. The record is 6 SWITCHING(b)
+       WRONG: a person had to end the switch
+FAIL switch-unheard/answer-lost run 3, 61 s: confirmed 365 missing 0, plain 1427 lost 0, unknown 2, both 0 ms , gap 44589 ms, load 15.3, late 71 ms, +0.2 9 SWITCHING(a); +44.7 10 SOLO(b); +53.3 11 PAIR(b); force b out of SWITCHING, rejoin a ended_after=25.0
+       WRONG: the end of the switch did not happen in 25 s. The record is 9 SWITCHING(a)
+       WRONG: a person had to end the switch
+FAIL switch-lost/force-primary run 4, 53 s: confirmed 347 missing 0, plain 958 lost 0, unknown 2, both 0 ms , gap 42020 ms, load 13.7, late 58 ms, +0.2 12 SWITCHING(b); +12.8 1013 SOLO(b); +45.7 1014 PAIR(b); no person failover_state=['failover-in-progress'] forced_after=25.0
+       WRONG: the forced role did not happen in 25 s. The record is 1013 SOLO(b)
+FAIL switch-lost/force-primary run 5, 53 s: confirmed 341 missing 0, plain 894 lost 0, unknown 2, both 0 ms , gap 41907 ms, load 14.0, late 20 ms, +0.2 1015 SWITCHING(b); +12.3 2016 SOLO(b); +45.3 2017 PAIR(b); no person failover_state=['failover-in-progress'] forced_after=25.0
+       WRONG: the forced role did not happen in 25 s. The record is 2016 SOLO(b)
+FAIL switch-lost/force-primary run 6, 54 s: confirmed 322 missing 0, plain 967 lost 0, unknown 2, both 0 ms , gap 43020 ms, load 15.1, late 36 ms, +0.1 2018 SWITCHING(b); +12.4 3019 SOLO(b); +46.7 3020 PAIR(b); no person failover_state=['failover-in-progress'] forced_after=25.1
+       WRONG: the forced role did not happen in 25 s. The record is 3019 SOLO(b)
+6 runs, 6 failed

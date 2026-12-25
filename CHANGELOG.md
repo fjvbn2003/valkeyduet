@@ -23,6 +23,37 @@ While the version is 0.x, any release may change commands, options or output.
   incomplete run or an empty scenario as a test failure. Return 77 when
   all requested scenarios are explicitly skipped.
 
+### Optional third machine (experimental)
+
+- New command `bin/duetwitness`: automatic failover with a small third machine.
+  Its `witness` keeps one durable record per pair. A `node` agent beside each
+  Valkey node promotes the replica only after the witness has recorded it. The
+  agent only observes unless it is started with `--experimental-automatic`.
+  See [the guide](docs/witness.md), also for the writes that can still be lost.
+  It has only been run with all parts on one machine.
+- `up` and `quadlet` take `--witness`. The node then starts read-only and attached
+  to nothing, whatever its saved role, and leaves the role to the agent. The option
+  implies `--require-replica`, sets `--max-lag` to 5 unless given, needs `--announce`
+  and the append-only file, and lets the container come back after a failure.
+  `--without-witness` goes back to manual control. A directory with data and without a
+  complete append-only file is refused, because Valkey would start empty over it.
+- `switch`, `promote` and `rejoin` refuse on a node that was started with
+  `--witness`. `serve` answers 503 on `/primary` there, with the new reason
+  `under_witness`.
+- The agent of a primary does not use wall clocks to judge whether it is still in contact
+  with its replica. `duetwitness status` shows key counts, two
+  primaries, closed nodes and settings that prevent a failover. `init` and `force` can
+  also be used when one server is lost and the witness lost its record or is frozen.
+- `test/witness-faults.py` tries to break that failover with frozen nodes, cut and
+  one-way links, moved clocks, killed agents, power cuts of the witness and replayed
+  requests. In 463 runs on one Docker host no write confirmed by `WAIT` was missing.
+  Both nodes accepted plain writes at the same time for up to 0.9 s after a pause or a
+  busy primary, up to 6.2 s after a pause that the machine could not notice, up to 14.1 s
+  with a dead agent and late acknowledgements, and after the witness was restored from an
+  old copy, until the links were back. See the [results](test/results/witness.md).
+- Nothing changes for nodes that were started without `--witness`, except that `up` stops
+  waiting as soon as Podman reports the container as `stopped`.
+
 ### Upgrading
 
 - Replace `bin/valkeyduet` on both hosts. No container, unit, configuration

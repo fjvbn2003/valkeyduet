@@ -88,6 +88,58 @@ class Startup(unittest.TestCase):
         self.assertIn("not starting", p.stderr)
         self.assertFalse(self.record.exists())
 
+    def test_under_a_witness_every_start_is_passive(self):
+        with (self.conf / "duet.env").open("a") as f:
+            f.write("WITNESS=1\n")
+        (self.conf / "node.conf").write_text("port 6379\nmin-replicas-to-write 1\n")
+        for saved, role in ((HEADER + "\n\n", ""), ("# valkeyduet: first primary\n\n", ""),
+                            (HEADER + "\nreplicaof node-b 6379\n", "replicaof node-b 6379")):
+            with self.subTest(saved=saved):
+                self.file.write_text(saved)
+                # A peer that would allow a normal start changes nothing, and neither does one that is gone.
+                for reply in (dict(peer=PEER), dict(peer="", rc=1)):
+                    p = self.invoke("START_SH", **reply)
+                    self.assertEqual(p.returncode, 0, p.stderr)
+                    lines = self.record.read_text().splitlines()
+                    self.assertEqual(lines[-1], "replicaof 127.0.0.1 1")
+                    self.assertIn("min-replicas-to-write 1", lines)
+                # The agent still learns which role was saved.
+                self.assertEqual(self.file.read_text().splitlines()[1], role)
+        self.record.unlink()
+        self.refused("rejoin")
+
+    def test_under_a_witness_no_node_starts_empty_over_data_that_valkey_ignores(self):
+        with (self.conf / "duet.env").open("a") as f:
+            f.write("WITNESS=1\n")
+        primary, replica = HEADER + "\n\n", HEADER + "\nreplicaof node-b 6379\n"
+        snapshot = self.data / "dump.rdb"
+        mark = self.manifest.parent / "bad-tail"
+        mark.write_text("preserve")                                 # a torn or damaged file, on either role
+        for saved in (primary, replica):
+            self.file.write_text(saved)
+            self.refused()
+        mark.unlink()
+        self.manifest.unlink()                                      # segments without a manifest
+        for saved in (primary, replica):
+            self.file.write_text(saved)
+            self.refused()
+            self.assertEqual(self.invoke("INIT_SH", "", "0", "witness").stdout.strip(), "noaof")
+        (self.manifest.parent / "appendonly.aof.1.base.rdb").unlink()
+        self.manifest.parent.rmdir()
+        snapshot.write_text("five keys")                            # a pair that ran with --persistence rdb
+        for saved in (primary, replica):
+            self.file.write_text(saved)
+            self.refused()
+            p = self.invoke("INIT_SH", "", "0", "witness")
+            self.assertEqual((p.returncode, p.stdout.strip()), (3, "noaof"))
+            self.assertEqual(self.invoke("INIT_SH", "", "0", "normal").stdout.strip(), "existing")
+        self.assertEqual(snapshot.read_text(), "five keys")
+        snapshot.unlink()
+        self.file.write_text(primary)                               # a primary that lost everything
+        self.refused()
+        self.file.write_text(replica)                               # a new replica has nothing yet
+        self.assertEqual(self.invoke("START_SH").returncode, 0)
+
     def test_missing_or_damaged_segments_must_not_be_automatically_repaired(self):
         mark = self.manifest.parent / "bad-tail"
         mark.write_text("preserve")
@@ -256,6 +308,25 @@ echo "[offset 186] Checksum OK"
                     fn(argparse.Namespace())
 
 
+    def test_under_a_witness_no_command_changes_the_role_by_hand(self):
+        role = {"role": "replica"}
+        for cmd in ("cmd_switch", "cmd_promote", "cmd_rejoin"):
+            fn = tool[cmd]
+            err = io.StringIO()
+            with mock.patch.dict(
+                fn.__globals__,
+                duet_env=lambda _: {"WITNESS": "1"},
+                facts=lambda *args: role,
+                try_facts=mock.Mock(side_effect=AssertionError),
+                recovery_view=mock.Mock(side_effect=AssertionError),
+            ):
+                with self.subTest(command=cmd), contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as stop:
+                    fn(argparse.Namespace())
+            self.assertEqual(stop.exception.code, 1)
+            self.assertIn("under a witness", err.getvalue())
+            self.assertIn("duetwitness", err.getvalue())
+
+
 class Reconfiguration(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -334,6 +405,67 @@ class Reconfiguration(unittest.TestCase):
             with self.subTest(line=line):
                 self.refuse("up", "--extra-config", str(path))
 
+    def test_a_node_under_a_witness_leaves_it_only_on_request(self):
+        env = self.cfg / "duet.env"
+        env.write_text("PEER_HOST=node-b\nWITNESS=1\n")
+        for cmd in ("up", "quadlet"):
+            self.refuse(cmd)
+            self.refuse(cmd, "--dry-run")
+            self.refuse(cmd, "--witness", "--without-witness")
+        self.refuse("up", "--witness", "--for-rejoin")
+        for persistence in ("rdb", "none"):
+            self.refuse("up", "--witness", "--persistence", persistence)
+        path = self.root / "extra"
+        for line in ("repl-diskless-load swapdb", "bind 127.0.0.1", "replica-serve-stale-data no"):
+            path.write_text(line + "\n")
+            self.refuse("up", "--witness", "--extra-config", str(path))
+        self.assertEqual(env.read_text(), "PEER_HOST=node-b\nWITNESS=1\n")
+
+    def test_settings_of_a_node_under_a_witness(self):
+        for flags, gate, lag, restart in (
+            (["--witness"], 1, 5, "unless-stopped"),
+            (["--witness", "--max-lag", "4"], 1, 4, "unless-stopped"),
+            (["--without-witness"], 0, 10, "no"),
+        ):
+            with self.subTest(flags=flags):
+                started = []
+
+                def runtime(argv, **kw):
+                    started.append(argv)
+                    out = b"existing" if argv[-5:-4] == ["/etc/valkeyduet/init.sh"] or "--entrypoint" in argv else b""
+                    return subprocess.CompletedProcess(argv, 0, out, b"")
+
+                with (
+                    mock.patch.object(subprocess, "run", side_effect=runtime),
+                    mock.patch.object(sys, "argv", [str(CLI), "up", *self.command, *flags]),
+                    mock.patch.dict(tool["main"].__globals__, wait_ready=lambda *a: None, report_start=lambda *a: 0),
+                    contextlib.redirect_stdout(io.StringIO()),
+                ):
+                    self.assertEqual(tool["main"](), 0)
+                lines = self.original.read_text().splitlines()
+                self.assertIn("min-replicas-to-write %d" % gate, lines)
+                self.assertIn("min-replicas-max-lag %d" % lag, lines)
+                self.assertEqual("WITNESS=1" in (self.cfg / "duet.env").read_text(), bool(gate))
+                run = [a for a in started if "-d" in a][0]
+                self.assertEqual(run[run.index("--restart") + 1], restart)
+
+    def test_up_names_the_reason_when_the_data_cannot_be_used_under_a_witness(self):
+        def runtime(argv, **kw):
+            asked.append(argv)
+            return subprocess.CompletedProcess(argv, 3 if "--entrypoint" in argv else 0,
+                                               b"noaof" if "--entrypoint" in argv else b"", b"")
+        asked, err = [], io.StringIO()
+        with (
+            mock.patch.object(subprocess, "run", side_effect=runtime),
+            mock.patch.object(sys, "argv", [str(CLI), "up", *self.command, "--witness"]),
+            contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as stop,
+        ):
+            tool["main"]()
+        self.assertEqual(stop.exception.code, 1)
+        self.assertIn("Convert the pair to the append-only file first", err.getvalue())
+        self.assertEqual([a[-1] for a in asked if "--entrypoint" in a], ["witness"])
+        self.assertFalse([a for a in asked if "-d" in a])           # no container was started
+
     def test_symlink_to_another_config_or_admin_file_is_not_followed(self):
         here = self.root / "link"
         here.symlink_to(self.cfg)
@@ -376,6 +508,29 @@ class Reconfiguration(unittest.TestCase):
         self.assertNotIn("private-value", output.getvalue())
         self.assertIn("logs", output.getvalue())
         self.assertEqual(runner.call_count, 1)
+
+    def test_a_restart_loop_is_seen_with_both_runtimes(self):
+        """Between two starts Docker says "restarting" and Podman says "stopped"."""
+        wait = tool["wait_ready"]
+        for state in (b"restarting", b"stopped"):
+            with self.subTest(state=state):
+                failing = mock.Mock(side_effect=tool["VkError"]("local", "down"))
+                output = io.StringIO()
+                with mock.patch.dict(wait.__globals__, facts=failing), contextlib.redirect_stderr(output), \
+                        mock.patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0, state, b"")):
+                    with self.assertRaises(SystemExit):
+                        wait(argparse.Namespace(runtime="podman", name="test"), 1)
+                self.assertIn("stopped during startup", output.getvalue())
+
+    def test_every_abbreviation_of_wait_still_works(self):
+        for option in ("--w", "--wa", "--wai", "--wait"):
+            with self.subTest(option=option):
+                seen = []
+                argv = ["valkeyduet", "up", "--role", "primary", "--peer", "192.0.2.12", "--secret-file", "s", option, "7"]
+                with mock.patch.object(sys, "argv", argv), \
+                        mock.patch.dict(tool["main"].__globals__, cmd_up=lambda args: seen.append(args.wait) or 0):
+                    tool["main"]()
+                self.assertEqual(seen, [7.0])
 
 
 if __name__ == "__main__":

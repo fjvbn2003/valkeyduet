@@ -13,11 +13,13 @@ CT=$VALKEYDUET_RUNTIME
 IMG=${VALKEYDUET_IMAGE:-docker.io/valkey/valkey:9.2}
 PA=${VALKEYDUET_TEST_PORT_A:-16379}
 PB=${VALKEYDUET_TEST_PORT_B:-26379}
-LINK_SUBNET=10.94.0.0/24
+# Three octets of a /24 for the link network. Set another one to run two suites at a time.
+LINK_NET=${VALKEYDUET_TEST_NET:-10.94.0}
+LINK_SUBNET=$LINK_NET.0/24
 # more options for `network create` of the link network
 LINK_OPTS=''
-IP_A=10.94.0.11
-IP_B=10.94.0.12
+IP_A=$LINK_NET.11
+IP_B=$LINK_NET.12
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 # A fresh name and a private child directory are allocated even if KEEP=1.
 WORK=$(python3 "$ROOT/test/sandbox.py" new "$CT" "$$") || exit 2

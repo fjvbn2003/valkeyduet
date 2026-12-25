@@ -55,7 +55,8 @@ cancel input with Ctrl+C and keep writes paused.
   missing data is acceptable.
 - Review again after a state change or expiry. `--accept-data-loss` alone
   cannot promote. The promotion override `--force` has been removed.
-  There is no third voter and no promotion on a timer.
+  There is no third voter and no promotion on a timer. A node
+  [under a witness](witness.md) refuses this procedure.
 
 `--plan` leaves data and roles unchanged. A new plan supersedes the prior
 one for that node. A user-private record under `~/.cache/valkeyduet/recovery`

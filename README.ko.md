@@ -6,7 +6,7 @@
 정기 점검에는 `switch`를 사용하고, 장애 시에는 수동 승격 전에 데이터 유실 위험을
 확인합니다. 이전 프라이머리를 다시 연결할 때 사라질 키도 미리 볼 수 있습니다.
 Podman 또는 Docker에 프라이머리 한 대와 복제본 한 대를 둡니다.
-Sentinel이나 세 번째 투표 노드가 없고 자동으로 승격하지 않습니다.
+기본 구성에는 Sentinel이나 세 번째 투표 노드가 없고 자동으로 승격하지 않습니다.
 
 [SET은 128건 성공했는데 B에는 키가 64개만 남은 실험](https://fjvbn2003.github.io/duet-lab/cases/ko/valkeyduet.html). 복제 연결을 끊고 A를 멈췄습니다. A를 격리할 수 없다면 B를 읽기 전용으로 유지하세요. 최근 하트비트만으로 남은 쓰기 건수를 알 수 없습니다. [설치 없이 재생](https://fjvbn2003.github.io/duet-lab/?engine=valkey&lang=ko).
 
@@ -35,7 +35,7 @@ valkeyduet  기록 재생
 
 > **먼저 읽어 주십시오.**
 >
-> - **자동 절체가 없습니다.** primary 가 죽으면, 사람이 replica 에서
+> - **기본 구성에는 자동 절체가 없습니다.** primary 가 죽으면, 사람이 replica 에서
 >   [수동 승격](docs/recovery.ko.md)을 확인할 때까지 쓰기가 멈춥니다. 노드 두 대로는 상대가
 >   죽은 것인지 회선만 끊긴 것인지 구별할 수 없고, 회선만 끊겼는데 replica 가
 >   스스로 올라가면 primary 가 둘이 됩니다.
@@ -62,7 +62,9 @@ valkeyduet  기록 재생
 >   primary 인지 묻는 로드 밸런서를 거쳐야 합니다. 라우팅은 격리가 아닙니다.
 >   이때도 승격하기 전에 이전 primary 를 격리하십시오.
 >
-> 사람 없이 장애 조치가 되어야 한다면 서버 세 대를 쓰십시오.
+> 사람 없이 장애 조치가 되어야 한다면 서버 세 대를 쓰십시오. 세 번째 장비는 작아도
+> 되고 데이터를 두지 않아도 됩니다. [중재 서버를 둔 자동 절체](docs/witness.ko.md)를
+> 보십시오. 선택 기능이고 아직 실험 단계입니다.
 
 valkeyduet 은 파이썬 파일 하나(표준 라이브러리만 사용)이고, 다음 일을 합니다.
 
@@ -278,6 +280,9 @@ bin/valkeyduet check --prometheus --max-lag-bytes 1048576
 | `bundle [--out FILE]` | Valkey 이미지를 tar 파일로 저장하고 옆에 `FILE.sha256` 을 씁니다. 이미지를 받아 오지는 않으므로 그 장비에 이미지가 있어야 합니다. |
 | `load FILE` | FILE 을 `FILE.sha256` 과 대조해서 다르면 거부합니다. 같으면 올린 뒤 이미지의 id 와 플랫폼을 출력하고, 이 호스트와 프로세서 종류가 다른 이미지면 경고합니다. |
 | `version` | valkeyduet, Python, 런타임의 버전, 이 노드 컨테이너의 이미지와 그 id·플랫폼·런타임이 보여 주는 digest, Valkey 서버 버전. 컨테이너가 없으면 `up` 이 쓸 이미지를 설명합니다. |
+
+`bin/duetwitness` 는 선택 기능인 세 번째 장비를 위한 별도 명령입니다.
+[안내서](docs/witness.ko.md)가 따로 있고, 위의 명령은 이것 없이도 모두 동작합니다.
 
 `up` 과 `quadlet` 은 이 밖에 `--data`(이름 있는 볼륨 또는 호스트 디렉터리),
 `--publish`(기본값 `127.0.0.1:6379:6379`), `--network`, `--image`, `--conf`, `--announce`,
@@ -559,7 +564,9 @@ server     Valkey 9.2.2
 
 ## 알려진 한계
 
-- **자동 장애 조치도, 격리도 없습니다.** 「먼저 읽어 주십시오」의 내용 전부입니다.
+- **기본 구성에는 자동 장애 조치도, 격리도 없습니다.** 「먼저 읽어 주십시오」의 내용
+  전부입니다. 선택 기능인 [중재 서버](docs/witness.ko.md)는 실험 단계이고, 모든 구성
+  요소를 장비 한 대에 올려 시험한 결과만 있습니다.
   클라이언트는 [로드 밸런서](docs/routing.ko.md)를 거치거나 두 주소를 모두 시도해야
   primary 를 따라갑니다. HAProxy 와 keepalived 예시는 CI 의 한 서버 안에서 실행했고,
   서버 두 대 사이에서는 시험하지 않았습니다.
@@ -594,6 +601,7 @@ make lint                   # 도구와 스크립트의 문법. shellcheck 가 �
 make test                   # 모든 시나리오. 두 시험 호스트에서 13~15분
 make test T="t01 t02"       # 일부만
 make routing                # HAProxy, keepalived, systemd 예시. 이 프로그램들과 Linux가 필요합니다
+make witness                # 중재 서버를 둔 자동 절체. 옵션은 test/witness.sh 첫머리에 있습니다
 make clean                  # 목록에서 ID를 확인한 후 make clean RUN=<실행-ID> 사용
 ```
 
@@ -606,7 +614,7 @@ make clean                  # 목록에서 ID를 확인한 후 make clean RUN=<�
 
 ## 관련 프로젝트
 
-서비스 노드는 두 대입니다. 자동 승격은 없습니다. 쓰기 역할을 바꿀 때는 기존 쓰기 경로가 차단됐는지 먼저 확인하세요.
+서비스 노드는 두 대입니다. 기본 구성에는 자동 승격이 없습니다. 쓰기 역할을 바꿀 때는 기존 쓰기 경로가 차단됐는지 먼저 확인하세요.
 
 [두 VM 시험 결과](test/results/operations.md) · [주 VM 정지와 수동 복구 시험](test/results/manual-recovery.md#한국어) · [만료된 승인 거부와 재합류 시험](test/results/approval-expiry.md#한국어)
 

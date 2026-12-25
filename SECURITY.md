@@ -57,6 +57,11 @@ reproduce.
   balancer on another host use a private address and a firewall rule
   ([routing.md](docs/routing.md)). Someone who holds all 64 connections open
   can make the balancer believe that the node is down.
+- **The witness and its agents** (`duetwitness`, optional) sign their messages and
+  do not encrypt them. Whoever holds a node key can cause or stop a failover and, with
+  false reports, a loss of writes. Whoever holds the operator key can cause a loss
+  directly. The role port of the agent has no login, like that of `serve`. See
+  [docs/witness.md](docs/witness.md#security).
 - **The role file contains the running settings after a role change.**
   `switch`, `promote` and `rejoin` make Valkey write its role with
   `CONFIG REWRITE`, and Valkey writes every setting along with it:
