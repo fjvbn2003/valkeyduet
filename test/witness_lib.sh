@@ -8,9 +8,10 @@ NODE_EXTRA=${DUETWITNESS_NODE_EXTRA:-}
 KEYS=$WORK/keys
 PIDS=$WORK/pids
 STATE_SET=''        # a suffix, for a second set of state directories of the agents
-# port_of reads the last four, which ShellCheck cannot see. One command, so that the directive covers all of it.
+# port_of reads the last four, which ShellCheck cannot see. A directive covers only the next command.
 # shellcheck disable=SC2034
 WPORT=$(free_port) RPORT_a=$(free_port) RPORT_b=$(free_port) HPORT_a=$(free_port) HPORT_b=$(free_port)
+# shellcheck disable=SC2034
 readonly KEYS PIDS WPORT RPORT_a RPORT_b HPORT_a HPORT_b
 mkdir -p "$PIDS"
 port_of() { eval "echo \$$1_$2"; }
