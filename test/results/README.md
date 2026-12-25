@@ -89,6 +89,14 @@ been loaded from a `bundle` file. In `0.1.0-x86_64-podman-offline.log`, where
 the image is removed first, it is the only digest after the load. The image
 id is the same before and after.
 
+## Routing, refused writes, and a rejoin under load
+
+| File | Script | Started (UTC) | Host, runtime | Result |
+|---|---|---|---|---|
+| [`routing-arm64-docker.log`](routing-arm64-docker.log) | `test/scenarios.sh t15 t16 t17` | 2026-12-25T01:24:54Z | arm64, macOS 26.5.2, Docker Desktop (engine 29.7.2) | 26 ok, 0 failed; 122 s |
+
+Unreleased version, after 0.1.0. No HAProxy, keepalived or systemd was involved.
+
 ## Earlier runs
 
 Made on the arm64 host while 0.1.0 was being written, before the test printed

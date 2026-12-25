@@ -1,5 +1,7 @@
 """Offline regression tests. No runtime or cluster is needed."""
 import argparse
+import contextlib
+import io
 import json
 from pathlib import Path
 import os
@@ -106,6 +108,134 @@ class CheckOutput(unittest.TestCase):
             self.assertEqual(self.probe(*options).returncode, 2)
 
 
+INFO = """# Server
+run_id:%(run)s
+# Replication
+role:%(role)s
+master_replid:one
+master_repl_offset:100
+slave_repl_offset:100
+master_host:a
+master_port:6379
+master_link_status:up
+master_sync_in_progress:0
+%(replicas)s
+loading:0
+rdb_last_bgsave_status:%(save)s
+aof_last_write_status:%(aof)s
+used_memory:%(used)d
+mem_not_counted_for_evict:50
+maxmemory:%(limit)d
+maxmemory_policy:%(policy)s
+paused_reason:%(paused)s
+# Keyspace
+"""
+
+
+class RefusedWrites(unittest.TestCase):
+    """A primary that refuses every write is not healthy, even if the replica follows it."""
+
+    def setUp(self):
+        self.me = dict(run="a", role="master", replicas="slave0:ip=b,port=6379,state=online,offset=100,lag=0",
+                       save="ok", aof="ok", used=200, limit=0, policy="noeviction", paused="none")
+        self.peer = dict(self.me, run="b", role="slave", replicas="")
+        self.probe = 1
+        self.sent = []
+
+    def session(self, args, where, timeout=15):
+        s = mock.Mock()
+
+        def q(*cmd, **kw):
+            self.sent.append((where,) + cmd)
+            if cmd[0] == "INFO":
+                return INFO % (self.me if where == "local" else self.peer)
+            if cmd[0] == "EVAL":
+                if isinstance(self.probe, Exception):
+                    raise self.probe
+                return self.probe
+            return {"WAIT": 1}.get(cmd[0], "OK")
+        s.q = q
+        return s
+
+    def run_command(self, name, **options):
+        args = argparse.Namespace(runtime="docker", name="n", json=True, prometheus=False, timeout=5, max_lag_bytes=None)
+        with mock.patch.dict(tool[name].__globals__, Session=self.session), \
+             contextlib.redirect_stdout(io.StringIO()) as out:
+            args.json = options.get("json", True)
+            code = tool[name](args)
+        return code, json.loads(out.getvalue()) if args.json else out.getvalue()
+
+    def check(self):
+        return self.run_command("cmd_check")
+
+    def test_a_healthy_pair_stays_healthy(self):
+        self.assertEqual(self.check(), (0, dict(self.check()[1], healthy=True, reasons=[])))
+        code, text = self.run_command("cmd_status", json=False)
+        self.assertEqual(code, 0, text)
+        self.assertIn("a write here reaches the peer", text)
+        self.assertNotIn("REFUSED", text)
+
+    def test_every_refusal_is_a_fault_and_status_does_not_claim_a_write_arrived(self):
+        for text in ("MISCONF Valkey is configured to save", "OOM command not allowed", "READONLY You can't write"):
+            self.probe = tool["Err"](text)
+            code, report = self.check()
+            self.assertEqual((code, report["reasons"]), (1, ["writes_blocked"]))
+            code, report = self.run_command("cmd_status")
+            self.assertEqual((code, report["write_error"], report["canary_ms"]), (1, text.split()[0], None))
+            code, output = self.run_command("cmd_status", json=False)
+            self.assertIn("REFUSED (%s" % text.split()[0], output)
+            self.assertNotIn("a write here reaches the peer", output)
+            self.assertNotIn("accepted", output)
+
+    def test_a_write_probe_that_never_answers_is_a_fault(self):
+        self.probe = tool["VkError"]("local", "no answer")
+        self.assertEqual(self.check()[1]["reasons"], ["writes_blocked"])
+
+    def test_the_probe_cannot_write_and_is_never_sent_to_the_peer(self):
+        self.check()
+        scripts = [cmd for cmd in self.sent if cmd[1] == "EVAL"]
+        self.assertEqual(scripts, [("local", "EVAL", "#!lua\nreturn 1", "0")])
+        self.sent.clear()
+        self.me, self.peer = self.peer, self.me
+        self.check()
+        self.assertEqual({cmd[1] for cmd in self.sent}, {"INFO"})
+
+    def test_failed_saves_are_reported_for_both_nodes_and_from_both_sides(self):
+        for node in (self.me, self.peer):
+            for key in ("save", "aof"):
+                with mock.patch.dict(node, {key: "err"}):
+                    self.assertEqual(self.check()[1]["reasons"], ["persistence_error"])
+                    code, text = self.run_command("cmd_status", json=False)
+                    self.assertEqual(code, 1)
+                    self.assertIn("saving to disk", text)
+        # Seen from the replica, a primary that cannot save must not be said to accept writes.
+        self.me, self.peer = self.peer, dict(self.me, save="err")
+        self.assertNotIn("accepted", self.run_command("cmd_status", json=False)[1])
+
+    def test_memory_limit_counts_only_what_valkey_counts(self):
+        self.me.update(limit=150)
+        self.assertEqual(self.check()[0], 0)
+        self.me.update(limit=149)
+        self.assertEqual(self.check()[1]["reasons"], ["memory_limit"])
+        self.me.update(policy="allkeys-lru")
+        self.assertEqual(self.check()[0], 0)
+        # The peer refuses writes: this node can only read that from INFO.
+        self.me, self.peer = self.peer, dict(self.me, policy="noeviction")
+        self.assertEqual(self.check()[1]["reasons"], ["memory_limit"])
+        self.assertIn("maxmemory reached", self.run_command("cmd_status", json=False)[1])
+
+    def test_a_pause_is_reported_without_waiting_for_its_end(self):
+        self.me.update(paused="client_pause")
+        self.probe = AssertionError("the probe would hang until the pause ends")
+        self.assertEqual(self.check()[1]["reasons"], ["writes_blocked"])
+
+    def test_without_eval_the_answer_comes_from_info(self):
+        self.probe = tool["Err"]("ERR unknown command 'EVAL'")
+        self.assertEqual(self.check()[0], 0)
+        self.me.update(save="err")
+        self.assertEqual(self.check()[1]["reasons"], ["persistence_error", "writes_blocked"])
+
+
 class OperatorLock(unittest.TestCase):
     def test_busy_node_refuses_mutations_but_still_reports_health(self):
         with tempfile.TemporaryDirectory() as home:
@@ -130,7 +260,9 @@ class TransitionSafety(unittest.TestCase):
     def setUp(self):
         self.command = tool["cmd_rejoin"]
         self.args = mock.Mock(yes=True, no_diff=True, force=False, accept_data_loss=True)
-        self.primary = dict(role="primary", run_id="a", replid="one", replid2="old", second_offset=-1)
+        self.primary = dict(role="primary", run_id="a", replid="one", replid2="old", second_offset=-1,
+                            offset=100, saves=4, changes=7)
+        self.saved = dict(self.primary, saves=5, changes=0)     # after this command's snapshot
         self.peer = dict(self.primary, run_id="b", replid="two")
         self.replica = dict(role="replica", run_id="a", replid="one", link="down", down_for=11,
                             offset=12, loading=False, syncing=False)
@@ -142,19 +274,69 @@ class TransitionSafety(unittest.TestCase):
                     tool["facts"](self.args, "local")
 
     def test_rejoin_rechecks_the_roles_and_processes_after_snapshot(self):
-        for local, peer in ((self.primary, dict(self.peer, role="replica")),
-                            (dict(self.primary, run_id="restarted"), self.peer),
-                            (self.primary, dict(self.peer, run_id="restarted"))):
+        for local, peer in ((self.saved, dict(self.peer, role="replica")),
+                            (dict(self.saved, run_id="restarted"), self.peer),
+                            (self.saved, dict(self.peer, run_id="restarted"))):
             ask = mock.Mock()
 
             with mock.patch.dict(self.command.__globals__, ask=ask, say=mock.Mock(), describe=str,
                                  duet_env=mock.Mock(return_value={"PEER_HOST": "b", "PEER_PORT": 6379}),
                                  try_facts=mock.Mock(return_value=(self.peer, None)),
-                                 facts=mock.Mock(side_effect=[self.primary, local, peer]),
+                                 facts=mock.Mock(side_effect=[self.primary, self.primary, local, peer]),
                                  backup=mock.Mock(return_value=("snapshot", 100)), die=mock.Mock(side_effect=SystemExit(1))):
+                self.args.wait = 1
                 with self.assertRaises(SystemExit):
                     self.command(self.args)
-                ask.assert_not_called()
+                self.assertEqual({c.args[2] for c in ask.call_args_list}, {"CLIENT"})
+                self.assertEqual(ask.call_args, mock.call(self.args, "local", "CLIENT", "UNPAUSE"))
+
+    def rejoin(self, *local):
+        """Run a confirmed rejoin. LOCAL is what this node reports from the start of the hold on."""
+        self.args.wait = 1
+        self.log = []
+        linked = dict(self.replica, link="up", replid="two", keys=3)
+        end = [linked, dict(self.peer, sync_partial_ok=0, sync_full=1)]
+        states = [self.primary] + list(local) + [self.peer] + end
+        peer = dict(self.peer, sync_partial_ok=0, sync_full=0)
+        say = mock.Mock()
+        try:
+            with mock.patch.dict(self.command.__globals__, say=say, describe=str,
+                                 ask=lambda a, w, *cmd: self.log.append(cmd[:2]),
+                                 duet_env=mock.Mock(return_value={"PEER_HOST": "b", "PEER_PORT": 6379}),
+                                 try_facts=mock.Mock(return_value=(peer, None)),
+                                 facts=mock.Mock(side_effect=states),
+                                 backup=lambda a, e: self.log.append(("snapshot",)) or ("snapshot", 100),
+                                 die=mock.Mock(side_effect=SystemExit(1))):
+                return self.command(self.args), str(say.call_args_list)
+        except SystemExit:
+            return 1, str(say.call_args_list)
+
+    def test_rejoin_holds_writes_from_the_snapshot_until_it_follows_the_peer(self):
+        code, output = self.rejoin(self.primary, self.saved)
+        self.assertEqual(code, 0)
+        self.assertEqual(self.log, [("CLIENT", "PAUSE"), ("snapshot",), ("CLIENT", "PAUSE"), ("REPLICAOF", "b"),
+                                    ("CONFIG", "REWRITE"), ("CLIENT", "UNPAUSE")])
+        self.assertNotIn("WARNING", output)
+
+    def test_rejoin_never_discards_a_write_that_is_not_in_the_snapshot(self):
+        # The hold ended early. A later automatic save can reset the change counter, but not the save counter.
+        for change in (dict(changes=1), dict(saves=6)):
+            code, _ = self.rejoin(self.primary, dict(self.saved, **change))
+            self.assertEqual(code, 1)
+            self.assertNotIn(("REPLICAOF", "b"), self.log)
+            self.assertEqual(self.log[-1], ("CLIENT", "UNPAUSE"))
+
+    def test_rejoin_names_a_node_that_is_still_written_to(self):
+        code, output = self.rejoin(dict(self.primary, offset=101), self.saved)
+        self.assertEqual(code, 0)
+        self.assertIn("An application may still reach it", output)
+
+    def test_a_rejoin_that_stops_keeps_a_pause_that_someone_else_set(self):
+        self.primary["paused"] = "client_pause"
+        self.assertEqual(self.rejoin(self.primary, dict(self.saved, changes=1))[0], 1)
+        self.assertNotIn(("CLIENT", "UNPAUSE"), self.log)
+        self.assertEqual(self.rejoin(self.primary, self.saved)[0], 0)
+        self.assertEqual(self.log[-1], ("CLIENT", "UNPAUSE"))
 
     def test_rejoin_without_confirmation_never_changes_a_disconnected_replica(self):
         ask = mock.Mock(side_effect=AssertionError("attempted to mutate the replica"))

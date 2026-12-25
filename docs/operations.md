@@ -15,7 +15,7 @@ bin/valkeyduet check --json --timeout 5
 bin/valkeyduet check --prometheus --max-lag-bytes 1048576
 ```
 
-`check` reads existing state. Use `status` when an actual test write is acceptable. Run `verify` separately to compare data. It can be expensive. Plan for a quiet interval.
+`check` writes nothing. Use `status` when a test message through replication is acceptable. Run `verify` separately to compare data. It can be expensive. Plan for a quiet interval.
 
 | Signal | Interpretation |
 | --- | --- |
@@ -27,7 +27,15 @@ bin/valkeyduet check --prometheus --max-lag-bytes 1048576
 
 The threshold above is an example. `--timeout` accepts 1 to 999 seconds per probe, default 5. Use a separate deadline for the whole command. A missing response can also mean that the probe lacks access.
 
-The two INFO responses must identify different processes, one primary, one replica and a matching replication history. The check looks for an online replica, link loss, synchronization, active failover and writes blocked by a replica requirement.
+The two INFO responses must identify different processes, one primary, one replica and a matching replication history. The check looks for an online replica, link loss, synchronization, active failover, failed saves and a primary that does not accept writes.
+
+| Reason | What to do |
+| --- | --- |
+| `writes_blocked` | The primary refuses writes or holds them. `status` on the primary names the cause: `MISCONF` (it cannot save to disk), `OOM` (`maxmemory` reached), a missing replica with `--require-replica`, or a `CLIENT PAUSE`. |
+| `persistence_error` | The last snapshot or append-only file write failed on one of the nodes. Check free space and permissions of `/data`. After a failed snapshot, `valkeyduet cli bgsave` clears the error once it succeeds. |
+| `memory_limit` | The primary is above `maxmemory` with the policy `noeviction`. |
+
+Only the node that runs `check` can be asked whether it accepts a write. The question is an empty script that Valkey treats like a write. It stores nothing and replicates nothing. For the peer, the check reads `persistence_error` and `memory_limit` from INFO. Run `check` on both nodes. If you upgrade, a pair that was reported healthy with a failed save is now degraded. No container has to be recreated.
 
 - `local_primary` is 1 when the inspected node is primary and 0 when it is the replica.
 - `lag_bytes` is the primary offset minus the replica offset, floored at zero. Polls are close in time and can straddle a write. No ceiling is imposed by default.
@@ -67,7 +75,8 @@ Measure latency on a representative copy before scheduling. A change of
 process, role, replication ID or key counts during the scan invalidates the
 pass. The same process at both addresses cannot pass. Two isolated primaries
 may still be compared for loss assessment, so also inspect `check` and the
-intended writer before opening traffic.
+intended writer before opening traffic. To send clients to the current
+primary, see [routing](routing.md).
 
 See the [comparison design](design.md#verify) and [failure tests](../test/results/verify-scope.md).
 
@@ -89,7 +98,7 @@ The CLI locks local lifecycle operations by OS account and container name. Indep
 1. On link loss, compare both roles and replication IDs. If **both are primary**, block application traffic to the old primary at the infrastructure layer. Preserve both copies and the acknowledgement log. A failed administrator login can coexist with a working replication socket.
 2. For planned maintenance on a healthy pair, use `switch`. If contact is lost during the switch, establish actual roles and persistence on both hosts before sending more writes.
 3. After a failure, isolate the previous writer first. On the replica, `promote --plan` shows the proposed recovery and the risk. Even a small offset gap can contain an important write. A manual promotion can discard acknowledged writes. Never let a restarted old primary accept traffic.
-4. [Open the former primary on loopback](recovery.md#bringing-back-the-old-primary) and run `rejoin` without confirmation. Review keys and the chosen primary. With `--yes`, a new snapshot must complete and pass `valkey-check-rdb` before the node follows the peer. Keep a separate copy off the machine and recover business records manually. The snapshot can contain all user data.
+4. [Open the former primary on loopback](recovery.md#bringing-back-the-old-primary) and run `rejoin` without confirmation. Review keys and the chosen primary. With `--yes`, writes on the node are held, and a new snapshot must complete and pass `valkey-check-rdb` before the node follows the peer. Keep a separate copy off the machine and recover business records manually. The snapshot can contain all user data.
 
 ```sh
 bin/valkeyduet check --json

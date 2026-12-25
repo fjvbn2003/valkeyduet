@@ -29,6 +29,7 @@ unit:
 	python3 -B test/test_write_limit.py
 	python3 test/test_verify.py
 	python3 test/test_operations.py
+	python3 test/test_serve.py
 	python3 test/test_promotion.py
 	python3 test/test_session.py
 	python3 test/test_start.py

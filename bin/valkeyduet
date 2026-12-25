@@ -8,8 +8,9 @@ shows whether a write on the primary really reaches the replica, swaps the
 two roles without losing a write (`switch`), promotes the replica when the
 primary is gone (`promote`), turns a returned old primary back into a replica
 after keeping a copy of its data (`rejoin`), and compares the two data sets
-key by key (`verify`). `version` prints what is running, and `bundle` and
-`load` carry the image to a host that has no registry to pull from.
+key by key (`verify`). `serve` answers HTTP role checks from a load balancer.
+`version` prints what is running, and `bundle` and `load` carry the image to a
+host that has no registry to pull from.
 
 It talks to Valkey only through `valkey-cli` inside the container
 (`podman exec`), so the host needs nothing but a container runtime and Python.
@@ -29,10 +30,13 @@ import secrets
 import select
 import shlex
 import shutil
+import signal
+import socket
 import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import uuid
 
@@ -317,7 +321,11 @@ def label(where):
 def cli(args, where, extra=()):
     """argv for valkey-cli inside the container: this node, the peer, or ("at", host, port)."""
     w = [where] if isinstance(where, str) else [str(x) for x in where]
-    return [args.runtime, "exec", "-i", args.name, "sh", CONF + "/cli.sh"] + w + ["--no-raw", "-t", str(getattr(args, "connect_timeout", 3))] + list(extra)
+    # Killing the runtime's client leaves the process inside the container running. A caller that asks again
+    # and again sets a limit there too, or a server that hangs would collect one valkey-cli per attempt.
+    limit = getattr(args, "exec_limit", None)
+    bound = ["timeout", str(limit)] if isinstance(limit, int) else []
+    return [args.runtime, "exec", "-i", args.name] + bound + ["sh", CONF + "/cli.sh"] + w + ["--no-raw", "-t", str(getattr(args, "connect_timeout", 3))] + list(extra)
 
 
 def quote(arg):
@@ -528,7 +536,14 @@ def parse_facts(where, text):
          "require_replica": "min_slaves_good_slaves" in i, "good_replicas": int(i.get("min_slaves_good_slaves", 0)),
          "sync_full": int(i.get("sync_full", 0)), "sync_partial_ok": int(i.get("sync_partial_ok", 0)),
          "local_only": ",bind=127.0.0.1,port=" in i.get("listener0", ""),
-         "aof": i.get("aof_enabled") == "1", "replicas": []}
+         "aof": i.get("aof_enabled") == "1", "replicas": [],
+         "save_error": i.get("rdb_last_bgsave_status", "ok") != "ok",
+         "aof_error": i.get("aof_last_write_status", "ok") != "ok",
+         "memory_full": (0 < int(i.get("maxmemory", 0)) and i.get("maxmemory_policy") == "noeviction"
+                         and int(i.get("used_memory", 0)) - int(i.get("mem_not_counted_for_evict", 0))
+                         > int(i.get("maxmemory", 0))),
+         "paused": i.get("paused_reason", "none"),
+         "saves": int(i.get("rdb_saves", 0)), "changes": int(i.get("rdb_changes_since_last_save", 0))}
     if f["role"] == "replica":
         f.update(primary_host=i.get("master_host", ""), primary_port=int(i.get("master_port", 0)),
                  link=i.get("master_link_status", "down"), last_io=int(i.get("master_last_io_seconds_ago", -1)),
@@ -636,27 +651,56 @@ def check_limit(value):
     return int(value)
 
 
+WRITE_REFUSALS = ("MISCONF", "OOM", "NOREPLICAS", "READONLY", "MASTERDOWN")
+
+
+def write_refusal(s, f):
+    """Why a primary would refuse a write right now (the first word of its error), or None.
+
+    A script that declares no flags may write, so Valkey applies every check it applies to a write before
+    it runs one. This one writes nothing: no key, nothing for the replica, no change counted. INFO alone
+    cannot tell, because stop-writes-on-bgsave-error decides whether a failed save stops writes.
+    """
+    if f["role"] != "primary" or f["loading"] or f["failover"] != "no-failover":
+        return None
+    if f["paused"] == "client_pause":
+        return "PAUSED"             # the script would wait for the end of the pause
+    try:
+        r = s.q("EVAL", "#!lua\nreturn 1", "0")
+    except VkError:
+        return "TIMEOUT"
+    if r == 1:
+        return None
+    word = r.split(" ", 1)[0] if isinstance(r, Err) else ""
+    if word in WRITE_REFUSALS:
+        return word
+    # EVAL is not available here (renamed, for example). Fall back to what INFO reports.
+    return "MISCONF" if f["save_error"] or f["aof_error"] else "OOM" if f["memory_full"] else None
+
+
 def check_facts(args, where):
     try:
-        f = facts(args, where, timeout=args.timeout)
-        if f["run_id"] and f["replid"] and f["offset"] >= 0:
-            return f
+        with contextlib.closing(Session(args, where, args.timeout)) as s:
+            f = session_facts(s, where)
+            if f["run_id"] and f["replid"] and f["offset"] >= 0:
+                # The peer account may not run a script that could write, so only this node is asked.
+                f["write_error"] = write_refusal(s, f) if where == "local" else None
+                return f
     except (VkError, OSError, ValueError, AttributeError, TypeError, IndexError):
         pass
     return None
 
 
-def cmd_check(args):
-    me, peer = both(check_facts, args)
-    nodes = {"local": bool(me), "peer": bool(peer)}
-    faults = [side + "_unavailable" for side, up in nodes.items() if not up]
+def assess(me, peer, max_lag):
+    """(faults, metrics) of the pair, from what check_facts returned for each node."""
+    faults = [side + "_unavailable" for side, f in (("local", me), ("peer", peer)) if not f]
     if faults:
-        return check_result(args, nodes, faults)
+        return faults, {}
     if me["run_id"] == peer["run_id"]:
-        return check_result(args, nodes, ["node_identity"])
+        return ["node_identity"], {}
     primary, replica, where = roles(me, peer)
     if not primary:
-        return check_result(args, nodes, ["split_brain" if me["role"] == "primary" else "no_primary"])
+        return ["split_brain" if me["role"] == "primary" else "no_primary"], {}
     metrics = {"local_primary": int(where == "local")}
     if me.get("local_only") or peer.get("local_only"):
         faults.append("local_only")
@@ -666,8 +710,12 @@ def cmd_check(args):
         faults.append("synchronizing")
     if primary["failover"] != "no-failover":
         faults.append("failover_in_progress")
-    if primary["require_replica"] and primary["good_replicas"] < 1:
+    if primary.get("write_error") or (primary["require_replica"] and primary["good_replicas"] < 1):
         faults.append("writes_blocked")
+    if any(f["save_error"] or f["aof_error"] for f in (me, peer)):
+        faults.append("persistence_error")
+    if primary["memory_full"]:
+        faults.append("memory_limit")
     online = [r for r in primary["replicas"] if r["state"] == "online"]
     if len(online) != 1 or replica["link"] != "up":
         faults.append("link_down")
@@ -676,17 +724,298 @@ def cmd_check(args):
     elif replica["link"] == "up" and not replica["syncing"]:
         lag = max(0, primary["offset"] - replica["offset"])
         metrics["lag_bytes"] = lag
-        if args.max_lag_bytes is not None and lag > args.max_lag_bytes:
+        if max_lag is not None and lag > max_lag:
             faults.append("lag_exceeded")
-    return check_result(args, nodes, faults, **metrics)
+    return faults, metrics
+
+
+def cmd_check(args):
+    me, peer = both(check_facts, args)
+    faults, metrics = assess(me, peer, args.max_lag_bytes)
+    return check_result(args, {"local": bool(me), "peer": bool(peer)}, faults, **metrics)
+
+
+# ---------------------------------------------------------------- serve
+
+MAX_REQUEST = 8192              # bytes of request line and headers
+REQUEST_SECONDS = 5             # for the whole request and its answer
+MAX_CONNECTIONS = 64
+HTTP_STATUS = {200: "OK", 400: "Bad Request", 404: "Not Found", 405: "Method Not Allowed", 408: "Request Timeout",
+               431: "Request Header Fields Too Large", 503: "Service Unavailable"}
+HTTP_METHODS = ("GET", "HEAD", "OPTIONS")
+
+
+def primary_faults(me, seen):
+    """Why this node must not get writes. SEEN is the peer's last answer that is still recent."""
+    if me["role"] != "primary":
+        return ["not_primary"]
+    faults = []
+    if me["loading"]:
+        faults.append("synchronizing")
+    if me["local_only"]:
+        faults.append("local_only")
+    if me["write_error"] or (me["require_replica"] and me["good_replicas"] < 1):
+        faults.append("writes_blocked")
+    if seen and seen["run_id"] == me["run_id"]:
+        faults.append("node_identity")
+    elif seen and seen["role"] == "primary":
+        faults.append("split_brain")
+    return faults
+
+
+def replica_faults(me, peer, lag, max_lag):
+    """Why this node must not get reads meant for a replica. PEER is None when it did not answer."""
+    if me["role"] != "replica":
+        return ["not_replica"]
+    faults = []
+    if me["loading"] or me["syncing"]:
+        faults.append("synchronizing")
+    if me["local_only"]:
+        faults.append("local_only")
+    if me["link"] != "up":
+        faults.append("link_down")
+    if peer and peer["run_id"] == me["run_id"]:
+        faults.append("node_identity")
+    elif peer and peer["role"] != "primary":
+        faults.append("no_primary")
+    elif peer and peer["replid"] != me["replid"]:
+        faults.append("replication_id_mismatch")
+    if max_lag is not None and (lag is None or lag > max_lag):
+        faults.append("lag_unknown" if lag is None else "lag_exceeded")
+    return faults
+
+
+class RoleWatch:
+    """Polls each node in its own thread with the read-only checks. Requests only read the last results, so the
+    number of processes does not depend on the number of requests, and a peer that hangs does not delay this node."""
+
+    def __init__(self, args):
+        self.args = args
+        self.stop = threading.Event()
+        self.lock = threading.Lock()
+        self.said = None
+        never = (None, None)                                # (facts or None, when the probe began)
+        self.last = {"local": never, "peer": never}         # the last probe, answered or not
+        self.answered = {"local": never, "peer": never}     # the last probe that got an answer
+
+    def record(self, side, f, began):
+        self.last[side] = (f, began)
+        if f:
+            self.answered[side] = (f, began)
+
+    def state(self):
+        """What /state shows. It holds roles, numbers and fixed words, never a key, an address or a run ID."""
+        now, limit = time.monotonic(), self.args.stale_after
+        last, answered = dict(self.last), dict(self.answered)
+
+        def recent(sample):
+            return sample[0] if sample[1] is not None and now - sample[1] <= limit else None
+        me, peer, seen = recent(last["local"]), recent(last["peer"]), recent(answered["peer"])
+        health, metrics = assess(me, peer, self.args.max_lag_bytes)
+        lag = metrics.get("lag_bytes")
+        if me:
+            primary, replica = primary_faults(me, seen), replica_faults(me, peer, lag, self.args.max_lag_bytes)
+        else:
+            # An answer that is too old means that the poller itself is stuck.
+            why_not = "local_stale" if last["local"][0] else "local_unavailable"
+            primary, replica = [why_not], [why_not]
+        nodes = {}
+        for side, f in (("local", me), ("peer", peer)):
+            began = answered[side][1]
+            nodes[side] = {"up": bool(f), "role": f["role"] if f else None,
+                           "age_seconds": None if began is None else round(now - began, 1)}
+        return {"schema": 1, "tool": "valkeyduet", "nodes": nodes, "lag_bytes": lag,
+                "primary": {"ready": not primary, "reasons": sorted(primary)},
+                "replica": {"ready": not replica, "reasons": sorted(replica)},
+                "health": {"ready": not health, "reasons": sorted(health)}}
+
+    def announce(self):
+        """One line in the journal each time an answer changes."""
+        with self.lock:
+            state = self.state()
+            line = "  ".join("%s: %s" % (k, "yes" if state[k]["ready"] else "no (%s)" % " ".join(state[k]["reasons"]))
+                             for k in ("primary", "replica", "health"))
+            if line != self.said:
+                self.said = line
+                try:
+                    say(line)
+                except OSError:     # nobody reads the log any more. Keep polling
+                    pass
+
+    def poll(self, side):
+        while not self.stop.is_set():
+            began = time.monotonic()
+            try:
+                f = check_facts(self.args, side)
+            except Exception:       # whatever went wrong, it is not an answer
+                f = None
+            self.record(side, f, began)
+            self.announce()
+            # Both threads wait for the same ticks, so the two offsets are read close in time.
+            self.stop.wait(self.args.interval - time.monotonic() % self.args.interval)
+
+
+def http_answer(method, target, state):
+    """(status, content type, body) for one request."""
+    path = target.split("?", 1)[0]
+    if path not in ("/primary", "/replica", "/health", "/state"):
+        return 404, "text/plain", "not found\n"
+    if method not in HTTP_METHODS:
+        return 405, "text/plain", "method not allowed\n"
+    if path == "/state":
+        return 200, "application/json", json.dumps(state(), sort_keys=True) + "\n"
+    part = state()[path[1:]]
+    return (200, "text/plain", "yes\n") if part["ready"] else (503, "text/plain", "no: %s\n" % " ".join(part["reasons"]))
+
+
+def http_request(conn, end):
+    """The method and target of one request, or the status that refuses it."""
+    data = b""
+    while b"\r\n\r\n" not in data:
+        if len(data) > MAX_REQUEST:
+            return 431
+        left = end - time.monotonic()
+        if left <= 0:
+            return 408
+        conn.settimeout(left)
+        try:
+            chunk = conn.recv(4096)
+        except socket.timeout:
+            return 408
+        if not chunk:
+            return None
+        data += chunk
+    head = data.split(b"\r\n\r\n", 1)[0]
+    if len(head) > MAX_REQUEST:
+        return 431
+    m = re.match(r"([A-Za-z]{1,32}) ([!-~]{1,2048}) HTTP/1\.[01]\Z", head.split(b"\r\n", 1)[0].decode("latin-1"))
+    return m.groups() if m else 400
+
+
+def http_serve_one(conn, state):
+    end = time.monotonic() + REQUEST_SECONDS
+    try:
+        request = http_request(conn, end)
+        if request is None:
+            return
+        method, answer = "GET", None
+        if isinstance(request, int):
+            answer = request, "text/plain", HTTP_STATUS[request].lower() + "\n"
+        else:
+            method = request[0]
+            answer = http_answer(method, request[1], state)
+        status, kind, body = answer
+        head = ["HTTP/1.1 %d %s" % (status, HTTP_STATUS[status]), "Content-Type: " + kind,
+                "Content-Length: %d" % len(body), "Cache-Control: no-store", "Connection: close"]
+        if status == 405 or method == "OPTIONS":
+            head.append("Allow: " + ", ".join(HTTP_METHODS))
+        text = "\r\n".join(head) + "\r\n\r\n" + ("" if method == "HEAD" else body)
+        conn.settimeout(max(0.1, end - time.monotonic()))
+        conn.sendall(text.encode("ascii"))
+        # Closing with unread input resets the connection, and the client could lose the answer.
+        conn.shutdown(socket.SHUT_WR)
+        rest, end = 1 << 16, time.monotonic() + 0.5
+        while rest > 0 and time.monotonic() < end:
+            conn.settimeout(max(0.01, end - time.monotonic()))
+            chunk = conn.recv(4096)
+            rest -= len(chunk) or rest
+    except OSError:                 # includes a timeout
+        pass
+    finally:
+        conn.close()
+
+
+def http_loop(listener, state, stop):
+    """Answer requests until STOP is set. A connection above the limit is closed at once."""
+    slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
+
+    def work(conn):
+        try:
+            http_serve_one(conn, state)
+        finally:
+            slots.release()
+    listener.settimeout(0.25)
+    while not stop.is_set():
+        try:
+            conn = listener.accept()[0]
+        except socket.timeout:
+            continue
+        except OSError:
+            stop.wait(0.1)          # out of file descriptors, or the client is gone already
+            continue
+        if not slots.acquire(False):
+            conn.close()
+            continue
+        try:
+            threading.Thread(target=work, args=(conn,), daemon=True).start()
+        except RuntimeError:
+            slots.release()
+            conn.close()
+    listener.close()
+    end = time.monotonic() + 2      # let answers that are being sent finish
+    for _ in range(MAX_CONNECTIONS):
+        if not slots.acquire(timeout=max(0, end - time.monotonic())):
+            break
+
+
+def listen_address(text):
+    m = re.fullmatch(r"(?:\[([0-9A-Fa-f:.]+(?:%[\w.-]+)?)\]|([A-Za-z0-9_.-]+)):([0-9]{1,5})", text)
+    if not m or not 0 < int(m.group(3)) < 65536:
+        raise argparse.ArgumentTypeError("expected HOST:PORT, with an IPv6 address in brackets")
+    return m.group(1) or m.group(2), int(m.group(3))
+
+
+def open_listener(host, port):
+    family, kind, proto, _, address = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM, flags=socket.AI_PASSIVE)[0]
+    s = socket.socket(family, kind, proto)
+    try:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        s.bind(address)
+        s.listen(MAX_CONNECTIONS)
+    except OSError:
+        s.close()
+        raise
+    return s
+
+
+def cmd_serve(args):
+    host, port = args.listen
+    try:
+        listener = open_listener(host, port)
+    except OSError as e:
+        die("cannot listen on %s port %d: %s" % (host, port, e.strerror or e), 1)
+    # One probe is INFO, and on this node one more command. Both get this long to answer.
+    args.timeout, args.connect_timeout = max(1, min(5, int(args.stale_after))), 2
+    args.exec_limit = 2 * args.timeout + 2
+    watch = RoleWatch(args)
+    for number in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(number, lambda *_: watch.stop.set())
+    pollers = [threading.Thread(target=watch.poll, args=(side,), daemon=True) for side in ("local", "peer")]
+    say("serving the role of container %s on %s port %d" % (args.name, host, port))
+    for t in pollers:
+        t.start()
+    http_loop(listener, watch.state, watch.stop)
+    end = time.monotonic() + 2
+    for t in pollers:
+        t.join(max(0, end - time.monotonic()))
+    say("stopped")
+    return 0
 
 
 # ---------------------------------------------------------------- status
 
+WRITE_ADVICE = {
+    "MISCONF": "Valkey cannot save to disk. Check free space and permissions of /data, then run `valkeyduet cli bgsave`",
+    "OOM": "used memory has reached maxmemory",
+    "PAUSED": "writes are held by CLIENT PAUSE",
+    "TIMEOUT": "no answer in time",
+}
+
+
 def cmd_status(args):
     ok = True
     lines = []
-    out = {"this": None, "peer": None, "behind_bytes": None, "canary_ms": None}
+    out = {"this": None, "peer": None, "behind_bytes": None, "canary_ms": None, "write_error": None}
 
     def row(text_label, value, good=True):
         nonlocal ok
@@ -704,8 +1033,8 @@ def cmd_status(args):
     if me and peer:
         pri, rep, _ = roles(me, peer)
         if me["role"] == peer["role"] == "primary":
-            row("roles", "BOTH NODES ARE PRIMARY. Nothing is replicated. Choose the node whose data you give up "
-                         "and run `valkeyduet rejoin` there", False)
+            row("roles", "BOTH NODES ARE PRIMARY. Nothing is replicated. Choose the node whose data you give up, "
+                         "isolate it from applications and run `valkeyduet rejoin` there", False)
         elif not pri:
             row("roles", "NO PRIMARY: isolate clients and compare both copies. Fence one node before `promote --plan` on the other.", False)
     replica = rep or (me if me and me["role"] == "replica" else None)
@@ -720,11 +1049,28 @@ def cmd_status(args):
     elif me and me["role"] == "primary" and not peer:
         r = me["replicas"]
         row("replication link", "replica connected, state %s" % r[0]["state"] if r else "no replica connected", False)
+    for side, f in (("this node", me), ("the peer", peer)):
+        for key, what in (("save_error", "last snapshot"), ("aof_error", "last append-only file write")):
+            if f and f[key]:
+                row("saving to disk, " + side, "FAILED (%s)" % what, False)
+    if pri and pri is peer and peer["memory_full"]:
+        row("memory of the peer", "maxmemory reached. It refuses writes that need more", False)
+    if me and me["role"] == "primary":
+        try:
+            with contextlib.closing(Session(args, "local", args.timeout)) as s:
+                out["write_error"] = write_refusal(s, me)
+        except (VkError, OSError):
+            out["write_error"] = "TIMEOUT"
+    refused = out["write_error"]
+    if refused and refused != "NOREPLICAS":         # that one has its own line below
+        row("a write here", "REFUSED (%s%s)" % (refused, ": " + WRITE_ADVICE[refused] if refused in WRITE_ADVICE else ""), False)
     if pri and rep and not me.get("local_only") and rep["link"] == "up" and rep["replid"] == pri["replid"]:
         out["behind_bytes"] = max(0, pri["offset"] - rep["offset"])
         row("replica is behind by", "%d bytes (primary at offset %d)" % (out["behind_bytes"], pri["offset"]))
         try:
-            if pri is me:
+            if pri is me and refused:
+                pass            # the canary below is not a write to a key, so it would arrive all the same
+            elif pri is me:
                 # A message, not a key: it travels the replication stream and leaves nothing behind.
                 s = Session(args, "local")
                 s.q("PING")
@@ -756,7 +1102,7 @@ def cmd_status(args):
         if f["require_replica"]:
             row("writes without a replica", "refused (replicas in good standing: %d)" % f["good_replicas"],
                 f["good_replicas"] > 0)
-        else:
+        elif not ((f is me and refused) or f["save_error"] or f["aof_error"] or f["memory_full"]):
             lines.append("%-34s %s" % ("writes without a replica", "accepted"))
         if f["failover"] != "no-failover":
             row("role change", f["failover"], False)
@@ -1265,6 +1611,34 @@ def backup(args, env):
     return path, int(p.stdout.strip())
 
 
+@contextlib.contextmanager
+def writes_held(args, already):
+    """Hold writes on this node from before the snapshot until it follows the peer.
+
+    Without this, a client that still reaches the node gets OK for writes that are neither in the snapshot
+    nor on the peer. A held client waits and then gets READONLY. The hold ends by itself if this process dies.
+    ALREADY means that someone else had paused writes. If rejoin stops, that pause must not end with it.
+    """
+    ms = str(int((min(args.wait, 86400) + 60) * 1000))
+
+    def hold():
+        ask(args, "local", "CLIENT", "PAUSE", ms, "WRITE")
+    release = True
+    hold()
+    try:
+        yield hold
+    except BaseException:
+        release = not already
+        raise
+    finally:
+        try:
+            if release:
+                ask(args, "local", "CLIENT", "UNPAUSE")
+        except (VkError, OSError) as e:
+            say("WARNING: could not release held writes on this node (%s). They stay held for up to %d s."
+                % (e, int(ms) // 1000))
+
+
 def cmd_rejoin(args):
     env = duet_env(args)
     me = facts(args, "local")
@@ -1297,18 +1671,27 @@ def cmd_rejoin(args):
     if not args.yes:
         say("Nothing changed. Run again with --yes to keep a snapshot of this node and rejoin.")
         return 1
-    path, size = backup(args, env)
-    say("snapshot of this node kept at %s (%d bytes) in its data directory" % (path, size))
-    # The comparison and snapshot can take minutes. Do not follow a different
-    # process or a demoted node based on the roles we saw at the start.
-    for side, previous in (("local", me), ("peer", peer)):
-        current = facts(args, side)
-        if (current.get("loading") or current.get("syncing") or
-                any(current[k] != previous[k] for k in ("run_id", "role", "replid"))):
-            die("the %s process or replication history changed. Check both nodes before rejoining." % side, 1)
-    t0 = time.monotonic()
-    ask(args, "local", "REPLICAOF", env["PEER_HOST"], env["PEER_PORT"])
-    ask(args, "local", "CONFIG", "REWRITE")
+    with writes_held(args, me.get("paused") == "client_pause") as hold:
+        held = facts(args, "local")
+        if me["role"] == "primary" and held["offset"] > me["offset"]:
+            say("WARNING: the data on this node changed while rejoin was running. An application may still reach it. "
+                "Those changes are kept in the snapshot only.")
+        path, size = backup(args, env)
+        say("snapshot of this node kept at %s (%d bytes) in its data directory" % (path, size))
+        hold()          # the snapshot may have used up most of the first hold
+        # The comparison and snapshot can take minutes. Do not follow a different
+        # process or a demoted node based on the roles we saw at the start.
+        for side, previous in (("local", me), ("peer", peer)):
+            current = facts(args, side)
+            if (current.get("loading") or current.get("syncing") or
+                    any(current[k] != previous[k] for k in ("run_id", "role", "replid"))):
+                die("the %s process or replication history changed. Check both nodes before rejoining." % side, 1)
+            if side == "local" and me["role"] == "primary" and (current["changes"] or current["saves"] != held["saves"] + 1):
+                die("this node took a write after its snapshot. It is still a primary. Isolate it from applications "
+                    "and run rejoin again.", 1)
+        t0 = time.monotonic()
+        ask(args, "local", "REPLICAOF", env["PEER_HOST"], env["PEER_PORT"])
+        ask(args, "local", "CONFIG", "REWRITE")
 
     def linked():
         f = facts(args, "local")
@@ -1914,7 +2297,21 @@ def main():
                    help="fail above this replication offset gap, bytes (no limit by default)")
     p.set_defaults(fn=cmd_check)
 
-    p = sub.add_parser("status", help="roles, the replication link, how far the replica is behind, and a canary write")
+    p = sub.add_parser("serve", help="read-only HTTP role checks for HAProxy, keepalived or another load balancer",
+                       description="Answers GET, HEAD and OPTIONS on /primary, /replica, /health and /state. It never "
+                                   "changes a node. Routing is not fencing: isolate the old primary before a promote.")
+    node(p)
+    p.add_argument("--listen", type=listen_address, default="127.0.0.1:8009", metavar="HOST:PORT",
+                   help="address to answer on, IPv6 in brackets (default 127.0.0.1:8009). There is no login")
+    p.add_argument("--interval", type=float, default=2, metavar="S", help="seconds between probes (default 2)")
+    p.add_argument("--stale-after", type=float, default=10, metavar="S",
+                   help="treat a node as unknown when its last answer is older than this, seconds (default 10)")
+    p.add_argument("--max-lag-bytes", type=check_limit, default=None, metavar="N",
+                   help="/replica and /health fail above this replication offset gap, bytes (no limit by default)")
+    p.set_defaults(fn=cmd_serve)
+
+    p = sub.add_parser("status", help="roles, the replication link, how far the replica is behind, whether writes are "
+                                      "accepted, and a canary")
     node(p)
     p.add_argument("--timeout", type=float, default=5, help="seconds to wait for the canary (default 5)")
     p.add_argument("--json", action="store_true")
@@ -1997,6 +2394,10 @@ def main():
         ap.error("--wait must be finite and non-negative")
     if args.cmd == "check" and not 1 <= args.timeout <= 999:
         ap.error("check: --timeout must be between 1 and 999 seconds")
+    if args.cmd == "serve" and not 0.2 <= args.interval <= 60:
+        ap.error("serve: --interval must be between 0.2 and 60 seconds")
+    if args.cmd == "serve" and not args.interval < args.stale_after <= 300:
+        ap.error("serve: --stale-after must be above --interval and at most 300 seconds")
     if not args.cmd:
         ap.print_help()
         return 2

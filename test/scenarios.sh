@@ -5,7 +5,7 @@
 set -u
 cd "$(dirname "$0")/.." || exit 2
 # Check the whole selection before creating a sandbox or contacting the runtime.
-scenarios=(t01 t02 t03 t04 t05 t06 t07 t08 t09 t10 t11 t12 t13 t14)
+scenarios=(t01 t02 t03 t04 t05 t06 t07 t08 t09 t10 t11 t12 t13 t14 t15 t16 t17)
 [ "$#" -gt 0 ] || set -- "${scenarios[@]}"
 for requested in "$@"; do
   found=0
@@ -620,6 +620,95 @@ t13() { echo "== t13 conflicting configuration and a damaged AOF tail"
     sha256sum ./*.incr.aof | sed "s#  \./#  #"') || { bad "read preserved segment"; return; }
   [ "$before" = "$after" ] && [ "$(q b get before-stop)" = retained ] &&
     ok "the original log and replica value are intact" || bad "data changed on startup failure"
+}
+
+# deny_disk NODE / allow_disk NODE: Valkey on NODE can no longer write its snapshot / can again
+deny_disk() { $CT exec -u 0 "$RIG-$1" sh -c 'chown root /data && chmod 555 /data'; }
+allow_disk() { $CT exec -u 0 "$RIG-$1" sh -c 'chown valkey /data && chmod 755 /data'; }
+
+t15() { echo "== t15 serve: the HTTP role checks through a switch, refused writes, a stop and a promote"
+  local pa pb t out n pid rc
+  fresh || return
+  pa=$(free_port); pb=$(free_port)
+  $V serve --name "$RIG-a" --listen "127.0.0.1:$pa" --interval 0.5 --stale-after 3 --max-lag-bytes 1048576 > "$WORK/serve-a.log" 2>&1 & SERVERS="$!"
+  $V serve --name "$RIG-b" --listen "127.0.0.1:$pb" --interval 0.5 --stale-after 3 --max-lag-bytes 1048576 > "$WORK/serve-b.log" 2>&1 & SERVERS="$SERVERS $!"
+  t=$(http_until 15 $pa/primary=200 $pb/primary=503 $pa/replica=503 $pb/replica=200 $pa/health=200 $pb/health=200) &&
+    ok "A answers as the primary and B as the replica, $t ms after the start of serve" || { bad "first answers: $t"; cat "$WORK"/serve-?.log; serve_stop; return; }
+  out=$(http_body $pa state); echo "  | $out"
+  echo "$out" | jf primary.ready | grep -q True && ! echo "$out" | grep -qF -e "$(inf a run_id)" -e "$(inf a master_replid)" -e "$IP_B" -e "$(cat "$WORK/secret")" &&
+    ok "/state holds no run ID, replication ID, address or secret" || bad "/state: $out"
+  n=$(q a dbsize); [ "$n" = 0 ] && [ "$(inf a rdb_changes_since_last_save)" = 0 ] && ok "serve wrote nothing" || bad "serve changed the data ($n keys)"
+  Va switch >/dev/null || bad "switch"
+  t=$(http_until 15 $pa/primary=503 $pb/primary=200 $pa/replica=200 $pb/replica=503) && ok "switch: the answers followed the roles within $t ms after the command returned" || bad "after switch: $t"
+  deny_disk b; q b bgsave >/dev/null
+  t=$(http_until 15 $pb/primary=503 $pa/primary=503) && ok "the primary refuses writes (failed snapshot): /primary is 503 after $t ms" || bad "refused writes: $t"
+  allow_disk b; q b bgsave >/dev/null
+  t=$(http_until 15 $pb/primary=200) && ok "a successful snapshot opens it again after $t ms" || bad "recovered writes: $t"
+  $CT pause "$RIG-b" >/dev/null
+  t=$(http_until 15 $pb/primary=503) && ok "a primary that hangs: /primary is 503 after $t ms" || bad "hung primary: $t"
+  sleep 20
+  n=$($CT top "$RIG-a" 2>/dev/null | grep -c 'valkey-cli')
+  [ "$n" -le 6 ] && ok "20 s with a peer that hangs left $n valkey-cli processes on the other node" || bad "$n valkey-cli processes piled up"
+  $CT unpause "$RIG-b" >/dev/null
+  t=$(http_until 20 $pb/primary=200 $pa/replica=200) && ok "it is back $t ms after it continued" || bad "continued primary: $t"
+  $CT stop -t 20 "$RIG-b" >/dev/null
+  t=$(http_until 15 $pb/primary=503 $pb/replica=503 $pa/primary=503 $pa/replica=503) && ok "the primary is stopped: no node is offered for writes ($t ms after the stop returned)" || bad "stopped primary: $t"
+  for _ in $(seq 30); do [ "$(inf a master_link_status)" = down ] && break; sleep 1; done
+  out=$(Va promote --plan 2>&1) && n=$(echo "$out" | sed -n 's/^Confirmation code: //p') &&
+    Va promote --confirm "$n" --peer-fenced TEST-15 --accept-data-loss >/dev/null || bad "promote: $out"
+  t=$(http_until 15 $pa/primary=200 $pb/primary=503) && ok "manual promote: A is offered for writes $t ms after the command returned" || bad "after promote: $t"
+  sed 's/^/  | A: /' "$WORK/serve-a.log"
+  for pid in $SERVERS; do
+    kill -TERM "$pid"; wait "$pid"; rc=$?
+    [ $rc = 0 ] && ok "serve ends with status 0 on SIGTERM" || bad "SIGTERM: status $rc"
+  done
+  SERVERS=
+}
+
+t16() { echo "== t16 a primary that refuses writes is not healthy"
+  local out rc side
+  fresh || return
+  deny_disk a; q a bgsave >/dev/null; sleep 1
+  out=$(q a set k v); case "$out" in *MISCONF*) ok "after a failed snapshot Valkey refuses SET: $(echo "$out" | cut -c1-70)...";; *) bad "expected MISCONF: $out";; esac
+  for side in a b; do
+    out=$($V check --name "$RIG-$side" --json); rc=$?
+    [ $rc = 1 ] && echo "$out" | grep -q persistence_error && ok "check on $side reports persistence_error" || bad "check on $side: $out (rc=$rc)"
+    out=$($V status --name "$RIG-$side"); rc=$?; echo "$out" | sed "s/^/  | $side: /"
+    [ $rc = 1 ] && echo "$out" | grep -q "saving to disk.*FAILED" && ok "status on $side is DEGRADED and names the failed snapshot" || bad "status on $side (rc=$rc)"
+  done
+  Va check --json | grep -q writes_blocked && ok "check on the primary also reports writes_blocked" || bad "check on the primary"
+  allow_disk a; q a bgsave >/dev/null; sleep 1
+  check "HEALTHY again after a successful snapshot" Va status
+  q a config set maxmemory 1 >/dev/null
+  out=$(Va status); rc=$?
+  [ $rc = 1 ] && echo "$out" | grep -q "REFUSED (OOM" && Vb check --json | grep -q memory_limit && ok "maxmemory reached: status on A says REFUSED (OOM), check on B says memory_limit" || bad "maxmemory (rc=$rc): $out"
+  q a config set maxmemory 0 >/dev/null
+  check "HEALTHY again without the limit" Va check
+}
+
+t17() { echo "== t17 rejoin of an old primary that an application still writes to"
+  local out rc last kept f
+  fresh || return
+  fill a 200000 base:; same_offset 30
+  # The mistake under test: the operator reported A as fenced, and it was only cut off.
+  linkcut
+  for _ in $(seq 30); do [ "$(inf b master_link_status)" = down ] && break; sleep 1; done
+  out=$(Vb promote --plan | sed -n 's/^Confirmation code: //p')
+  Vb promote --confirm "$out" --peer-fenced TEST-17 --accept-data-loss >/dev/null && linkheal || { bad "two primaries"; return; }
+  # The client stops at the first error, so the last number is the last write it was told is done.
+  # shellcheck disable=SC2016
+  $CT exec -d "$RIG-a" sh -c 'sh /etc/valkeyduet/cli.sh local -r 100000000 incr orders 2>&1 | awk "{ print } !/^[0-9]+\$/ { exit }" > /tmp/acked'
+  sleep 1
+  out=$(Va rejoin --yes); rc=$?; echo "$out" | sed 's/^/  | /'
+  [ $rc = 0 ] && echo "$out" | grep -q "An application may still reach it" && ok "rejoin names the node that is still written to" || bad "rejoin (rc=$rc)"
+  sleep 1
+  last=$($CT exec "$RIG-a" sh -c 'grep "^[0-9]" /tmp/acked | tail -1'); out=$($CT exec "$RIG-a" tail -1 /tmp/acked)
+  f=$($CT exec "$RIG-a" sh -c 'ls /data/valkeyduet-backup' | head -1)
+  kept=$($CT run --rm --network none --name "$RIG-look" --entrypoint sh -v "$RIG-a-data:/d:ro" "$IMG" -c "cp /d/valkeyduet-backup/$f /tmp/dump.rdb && cd /tmp && valkey-server --port 7000 --dir /tmp --save '' --daemonize yes --logfile /tmp/log >/dev/null && sleep 1 && valkey-cli -p 7000 get orders" 2>&1)
+  echo "  last acknowledged INCR: $last, orders in the snapshot: $kept, on the new primary: $(q b exists orders). The client then got: $(echo "$out" | cut -c1-60)"
+  [ -n "$last" ] && [ "$last" = "$kept" ] && ok "every acknowledged write is in the snapshot" || bad "$last acknowledged, $kept in the snapshot"
+  [ "$(q a config get min-replicas-to-write | tail -1)" = 0 ] && [ "$(inf a paused_reason)" = none ] && ok "the hold on writes is released" || bad "still paused: $(inf a paused_reason)"
+  check "verify says IDENTICAL" Va verify --wait 30
 }
 
 echo "valkeyduet scenarios: $($CT --version), image $IMG, $(date -u +%FT%TZ)"

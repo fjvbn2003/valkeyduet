@@ -29,8 +29,13 @@ finish_sandbox() {
     python3 "$ROOT/test/sandbox.py" finish "$WORK" "$$"
   fi
 }
+SERVERS=
+# serve_stop: end the `valkeyduet serve` processes a scenario started
+# shellcheck disable=SC2086
+serve_stop() { [ -z "$SERVERS" ] || kill $SERVERS 2>/dev/null; SERVERS=; }
 sandbox_exit() {
   local result=$?
+  serve_stop
   finish_sandbox || result=1
   exit "$result"
 }
@@ -90,6 +95,30 @@ v = json.load(sys.stdin)
 for k in sys.argv[1].split("."):
     v = v.get(k) if isinstance(v, dict) else None
 print("" if v is None else v)' "$1"; }
+
+free_port() { python3 -c 'import socket
+s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
+# http_until SECONDS PORT/PATH=CODE...: wait until all of them answer like that; prints the milliseconds it took
+http_until() { python3 -c 'import http.client, sys, time
+def code(port, path):
+    c = http.client.HTTPConnection("127.0.0.1", int(port), timeout=3)
+    try:
+        c.request("GET", "/" + path)
+        return c.getresponse().status
+    except OSError:
+        return 0
+    finally:
+        c.close()
+t0, want = time.monotonic(), [w.replace("=", "/").split("/") for w in sys.argv[2:]]
+while True:
+    got = [code(port, path) for port, path, _ in want]
+    if got == [int(w[2]) for w in want]:
+        print(int((time.monotonic() - t0) * 1000)); sys.exit(0)
+    if time.monotonic() - t0 > float(sys.argv[1]):
+        print("got", got); sys.exit(1)
+    time.sleep(0.05)' "$@"; }
+http_body() { python3 -c 'import sys, urllib.request
+print(urllib.request.urlopen("http://127.0.0.1:%s/%s" % tuple(sys.argv[1:]), timeout=3).read().decode())' "$@"; }
 
 # fill NODE COUNT PREFIX: COUNT small keys in one script call
 fill() { q "$1" eval "for i = 1, tonumber(ARGV[1]) do redis.call('SET', ARGV[2] .. i, i) end return 1" 0 "$2" "$3" >/dev/null; }

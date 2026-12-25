@@ -351,7 +351,7 @@ transcript illustrates a pair with divergent data.
 ```text
 this node                          primary, Valkey 9.2.2, 1 keys
 peer                               primary, Valkey 9.2.2, 2 keys
-roles                              BOTH NODES ARE PRIMARY. Nothing is replicated. Choose the node whose data you give up and run `valkeyduet rejoin` there   <--
+roles                              BOTH NODES ARE PRIMARY. Nothing is replicated. Choose the node whose data you give up, isolate it from applications and run `valkeyduet rejoin` there   <--
 writes without a replica           accepted
 DEGRADED
 ```

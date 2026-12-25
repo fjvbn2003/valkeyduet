@@ -51,6 +51,12 @@ reproduce.
   [Publish only on a private link](docs/operations.md#port-settings)
   (`--publish 192.0.2.1:6379:6379` binds it to the address on the link between
   the two servers) and allow it from the peer and your applications only.
+- **`serve` has no login and no TLS.** Anyone who reaches its port can read
+  the roles, the lag and the reasons. It never shows keys, addresses, IDs or
+  secrets, and it accepts no command. The default address is loopback. For a
+  balancer on another host use a private address and a firewall rule
+  ([routing.md](docs/routing.md)). Someone who holds all 64 connections open
+  can make the balancer believe that the node is down.
 - **The role file contains the running settings after a role change.**
   `switch`, `promote` and `rejoin` make Valkey write its role with
   `CONFIG REWRITE`, and Valkey writes every setting along with it:

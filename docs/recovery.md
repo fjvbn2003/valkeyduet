@@ -144,6 +144,14 @@ bin/valkeyduet rejoin --yes
 bin/valkeyduet verify --wait 60
 ```
 
+From before the snapshot until the node follows the peer, `rejoin` holds
+writes on it. A client that still reaches the node waits and then gets
+`READONLY`, so no write is acknowledged and then lost. If the data changed
+while the command ran, it prints a warning. Keys that expired count too. If no
+key has an expiry, find that client: it was writing to the copy you gave up. If
+a write still gets in after the snapshot, `rejoin` stops and the node stays a
+primary.
+
 Validate the saved RDB separately. The recovery container stays local even
 after a successful rejoin. `check` reports `local_only` when replication
 has caught up. Recreate the normal replica before resuming service.
@@ -158,6 +166,9 @@ For Quadlet, regenerate the normal unit after `down` and start it manually
 instead of using the final `up` command. Use a single supervisor throughout.
 
 ## Before restoring traffic
+
+A [load balancer that asks `serve`](routing.md) moves clients after a
+promote. It does not isolate the old primary. Do that first.
 
 1. After any loss of contact or failed command, inspect the actual running
    roles on both hosts before retrying.

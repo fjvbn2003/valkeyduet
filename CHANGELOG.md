@@ -23,6 +23,18 @@ While the version is 0.x, any release may change commands, options or output.
   incomplete run or an empty scenario as a test failure. Return 77 when
   all requested scenarios are explicitly skipped.
 
+### Upgrading
+
+- Replace `bin/valkeyduet` on both hosts. No container, unit, configuration
+  file or secret changes, and nothing has to be recreated.
+- `check` and `status` now report a pair as degraded when a save failed or the
+  primary does not accept writes. Expect an alert where that was hidden. New
+  `reasons` in JSON and `duet_fault`: `persistence_error`, `memory_limit`.
+  `writes_blocked` now covers every cause, not only `--require-replica`.
+  JSON schema 1 is unchanged. `status --json` has the new field `write_error`
+  and more fields under `this` and `peer`. The human output has new lines only
+  when something is wrong.
+
 ### Port defaults
 
 - **Breaking**. New host port mappings default to loopback. Set `--publish`
@@ -76,6 +88,10 @@ While the version is 0.x, any release may change commands, options or output.
 
 ### Added
 
+- `serve`: read-only HTTP role checks on `/primary`, `/replica`, `/health` and
+  `/state`, so that HAProxy, keepalived or another load balancer follows a
+  `switch` or a manual `promote`. See [routing](docs/routing.md). Routing is not
+  fencing. The HAProxy, keepalived and systemd examples have not been run yet.
 - Read-only `check` with JSON schema 1, Prometheus gauges and per-probe timeouts.
   See the [operations guide](docs/operations.md) and [two-guest trial](test/results/operations.md).
 - Check roles, replication history and lag without writing a canary.
@@ -84,6 +100,17 @@ While the version is 0.x, any release may change commands, options or output.
 
 ### Fixed
 
+- `rejoin --yes` lost writes that the old primary acknowledged after its
+  safety snapshot, and still reported success. Writes on the node are now held
+  from before the snapshot until it follows the peer. Clients that still reach
+  it wait and then get `READONLY`. `rejoin` warns when the node was still being
+  written to, and stops if a write got in after the snapshot. A pause that was
+  already set stays if `rejoin` stops.
+- `status` and `check` said HEALTHY while the primary refused every write
+  after a failed save (`MISCONF`) or at `maxmemory` (`OOM`). `status` also
+  claimed that a write had reached the peer.
+- When both nodes are primaries, `status` now says to isolate the node you
+  give up before running `rejoin`.
 - Refuse an incomplete replica or an active failover during a planned switch.
   Report an unknown outcome when confirmation is lost. Attempt to persist
   both role changes even if one connection fails.

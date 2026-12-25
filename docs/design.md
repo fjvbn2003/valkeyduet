@@ -157,9 +157,19 @@ replication stream like a write but leaves no key behind, and then calls
 has acknowledged it. On the replica, where it may not write, it reads the
 primary's current offset and waits until the local offset has reached it.
 
-`status` exits 0 only when there is one primary, one replica, the link is up
-and the canary arrived. Two primaries, no primary, an unreachable peer and a
-role change in progress are each named.
+That message would arrive even if the primary refused every write, because
+`PUBLISH` is not subject to the refusal. So on the primary `status` and `check`
+first run a script that declares no flags and does nothing (`#!lua` and
+`return 1`). Valkey applies the same checks to it as to a write (`MISCONF`,
+`OOM`, `NOREPLICAS`, `READONLY`). It stores nothing and sends nothing to the
+replica. INFO alone cannot answer this: whether a failed save stops writes
+depends on `stop-writes-on-bgsave-error`. The peer account may not run such a
+script, so for the peer only the failed save and the memory limit are known.
+
+`status` exits 0 only when there is one primary, one replica, the link is up,
+the last saves succeeded, the primary accepts writes and the canary arrived.
+Two primaries, no primary, an unreachable peer and a role change in progress
+are each named.
 
 ## switch
 
@@ -193,9 +203,9 @@ tool does not shorten it). During the hold the client's write
 blocks; when the hold ends the old primary answers it with `READONLY`, and the
 client has to send it to the other node.
 
-valkeyduet does not move a virtual IP and does not tell clients where the
-primary is. Clients need both addresses and must retry on the other node when
-they get `READONLY`.
+valkeyduet does not move a virtual IP. Clients need both addresses and must
+retry on the other node when they get `READONLY`, or they connect through a
+load balancer that asks `serve`.
 
 ## promote
 
@@ -230,15 +240,21 @@ peer. Before it changes anything it shows what will be lost:
 
 Without `--yes` it stops there. With `--yes` it
 
-1. has Valkey write a snapshot (`BGSAVE`) and keeps it as
+1. holds writes on this node with `CLIENT PAUSE ... WRITE`. An `OK` given after
+   the snapshot would be for a write that exists nowhere afterwards. A held
+   client is answered with `READONLY` once the node is a replica. The hold ends
+   by itself if the command is killed (`--wait` plus 60 s). If writes were
+   already paused and `rejoin` stops, they stay paused;
+2. has Valkey write a snapshot (`BGSAVE`) and keeps it as
    `/data/valkeyduet-backup/before-rejoin-<time>-<nonce>.rdb`. With
    `--persistence none` the file is moved rather than copied, because a node
    without persistence still loads a `dump.rdb` it finds at start (t07);
-2. checks that the save counter advanced and the retained file passes
-   `valkey-check-rdb`, then rechecks both process IDs, histories and roles.
+3. checks that the save counter advanced and the retained file passes
+   `valkey-check-rdb`, then rechecks both process IDs, histories and roles,
+   and that nothing was written since the snapshot (no later save, no change).
    Only then does it run `REPLICAOF peer` and `CONFIG REWRITE`. A disconnected
    replica also needs explicit confirmation before changing its upstream.
-3. waits for the link and reports whether the peer sent everything (full
+4. waits for the link and reports whether the peer sent everything (full
    resync) or only the difference.
 
 Measured in t04: in all three cases (old primary killed and restarted; link
@@ -247,6 +263,24 @@ rejoin was a full resync. The snapshot loaded in a scratch server and
 contained the discarded keys. Nothing merges the snapshot back; that is a
 decision about your data. To look inside, load the file in a scratch server,
 as the scenario does.
+
+## serve
+
+[routing.md](routing.md) describes the answers. The reasons behind them:
+
+- Each node has its own polling thread, and a request only reads the last
+  results. The number of processes in the container does not depend on the
+  number of requests. A peer that hangs costs its own thread a timeout and does
+  not make the answer about this node old. Killing `podman exec` does not end
+  the process inside the container, so these probes also run under `timeout`
+  there.
+- Both threads wait for the same ticks of the monotonic clock, so the two
+  offsets behind the lag are read close in time.
+- One failed probe of this node is enough for 503. The balancer decides how many
+  failures it wants (`fall`). For the peer it is the other way round: once seen
+  as a primary, it counts as one until that answer is stale.
+- Two nodes cannot settle who is right when they lose each other. `serve` says
+  what this node knows and leaves the decision to the person who promotes.
 
 ## verify
 
@@ -309,7 +343,8 @@ from the two release runs listed there.
 
 ## What valkeyduet does not do
 
-- No automatic failover, no fencing, no virtual IP, no client redirection.
+- No automatic failover, no fencing, no virtual IP. `serve` tells a load
+  balancer the roles; it does not move clients itself.
 - No TLS between the nodes (see SECURITY.md).
 - No repair of single keys. `verify` reports; a replica is rebuilt by copying.
 - No merge of a discarded primary's data. `rejoin` keeps a snapshot.

@@ -1,6 +1,6 @@
 # valkeyduet
 
-[English](README.md) · [빠른 시작](#빠른-시작) · [모니터링과 복구](docs/operations.ko.md) · [Wiki](https://github.com/fjvbn2003/valkeyduet/wiki) · [기여 안내](CONTRIBUTING.ko.md) · [보안 제보](SECURITY.md) · [![CI](https://github.com/fjvbn2003/valkeyduet/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/fjvbn2003/valkeyduet/actions/workflows/ci.yml)
+[English](README.md) · [빠른 시작](#빠른-시작) · [모니터링과 복구](docs/operations.ko.md) · [로드 밸런서](docs/routing.ko.md) · [Wiki](https://github.com/fjvbn2003/valkeyduet/wiki) · [기여 안내](CONTRIBUTING.ko.md) · [보안 제보](SECURITY.md) · [![CI](https://github.com/fjvbn2003/valkeyduet/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/fjvbn2003/valkeyduet/actions/workflows/ci.yml)
 
 **Valkey 서버 두 대에서 언제 쓰기 역할을 넘길지 직접 결정합니다.**
 정기 점검에는 `switch`를 사용하고, 장애 시에는 수동 승격 전에 데이터 유실 위험을
@@ -57,8 +57,10 @@ valkeyduet  기록 재생
 >   격리해야 합니다. [컨테이너 내부에서만 열기](docs/recovery.ko.md#returning-primary)로
 >   차이를 검토하세요. 재가입할 때 기존 데이터는 스냅샷으로 보관합니다.
 
-> - **클라이언트를 새 primary 로 돌려 주지 않습니다.** 애플리케이션이 두 주소를
->   모두 알아야 합니다.
+> - **Valkey 가 클라이언트를 새 primary 로 돌려 주지 않습니다.** 애플리케이션이 두
+>   주소를 모두 알거나, [`valkeyduet serve`](docs/routing.ko.md) 에 어느 쪽이
+>   primary 인지 묻는 로드 밸런서를 거쳐야 합니다. 라우팅은 격리가 아닙니다.
+>   이때도 승격하기 전에 이전 primary 를 격리하십시오.
 >
 > 사람 없이 장애 조치가 되어야 한다면 서버 세 대를 쓰십시오.
 
@@ -66,9 +68,11 @@ valkeyduet 은 파이썬 파일 하나(표준 라이브러리만 사용)이고, 
 
 - 두 노드 구성에 필요한 설정으로 컨테이너를 띄우거나, 같은 구성을 Podman Quadlet
   유닛으로 써 줍니다(`up`, `quadlet`).
-- 누가 primary 인지, replica 가 따라오고 있는지, 얼마나 뒤처졌는지, 쓰기 한 건이
-  도착하는 데 얼마나 걸리는지, 두 노드의 Valkey 버전이 무엇인지 알려
+- 누가 primary 인지, replica 가 따라오고 있는지, 얼마나 뒤처졌는지, 쓰기를 받는지,
+  쓰기 한 건이 도착하는 데 얼마나 걸리는지, 두 노드의 Valkey 버전이 무엇인지 알려
   줍니다(`status`).
+- HAProxy, keepalived 같은 로드 밸런서가 primary 를 따라가도록 역할을 HTTP 로
+  답합니다(`serve`).
 - 쓰기를 잃지 않고 역할을 맞바꿉니다(`switch`).
 - primary 가 사라졌을 때, 무엇을 잃을 수 있는지 먼저 알리고 replica 를 primary 로
   올립니다(`promote`).
@@ -202,9 +206,10 @@ bin/valkeyduet cli            # 이 노드의 관리자로 valkey-cli
 bin/valkeyduet cli dbsize
 ```
 
-애플리케이션은 primary 의 6379 포트에 접속하고, 두 주소를 모두 알아야 합니다.
-switch 뒤에는 옛 primary 가 쓰기에 `READONLY` 로 답하므로, 애플리케이션이 다른
-노드로 다시 시도해야 합니다. 애플리케이션용 ACL 사용자는 파일에 적어 두 노드의
+애플리케이션은 primary 의 6379 포트에 접속합니다. switch 뒤에는 옛 primary 가
+쓰기에 `READONLY` 로 답하므로, 애플리케이션이 다른 노드로 다시 시도해야 합니다.
+그러려면 두 주소를 모두 알거나 [primary 를 따라가는 로드
+밸런서](docs/routing.ko.md)를 거쳐야 합니다. 애플리케이션용 ACL 사용자는 파일에 적어 두 노드의
 `up` 에 `--extra-config` 로 넘기십시오. ACL 사용자는 복제되지 않습니다(arm64
 호스트에서 손으로 한 번 확인했습니다.
 [docs/scenarios.md](docs/scenarios.md#supplementary-check) 참고).
@@ -233,7 +238,9 @@ primary 를 따라갔으며, 그 노드를 상대로 `switch` 와 `verify` 가 �
 ## 운영 상태 확인
 
 설정이 끝나면 주기적인 점검에는 읽기 전용 `check`를 사용합니다.
-역할과 복제 ID, 연결 및 오프셋 차이를 확인합니다. `status`는 기본적으로 실제 쓰기를 시도합니다.
+역할과 복제 ID, 연결 및 오프셋 차이를 확인합니다. `status`는 기본적으로 복제 경로에 시험 메시지도 보냅니다.
+두 명령 모두 키를 쓰지 않고 프라이머리가 쓰기를 받는지 확인합니다. 저장 실패나 `maxmemory` 때문에
+쓰기를 거부하는 프라이머리는 정상으로 보지 않습니다.
 
 ```sh
 bin/valkeyduet check --json
@@ -242,6 +249,8 @@ bin/valkeyduet check --prometheus --max-lag-bytes 1048576
 
 정상은 종료 코드 0, 이상 감지는 1입니다. 위 기준값은 예시입니다.
 관리자 접속에 실패해도 복제 연결은 살아 있을 수 있습니다. 승격을 결정하기 전에 이전 프라이머리를 격리합니다.
+
+로드 밸런서가 프라이머리를 따라가게 하려면 [`serve`](docs/routing.ko.md)를 실행합니다.
 
 [운영 가이드](docs/operations.ko.md)에서 지표와 복구 순서를 확인하거나
 [Duet Lab](https://github.com/fjvbn2003/duet-lab/blob/main/README.ko.md)에서
@@ -259,10 +268,11 @@ bin/valkeyduet check --prometheus --max-lag-bytes 1048576
 | `quadlet ...` | 같은 컨테이너를 Podman Quadlet 유닛으로 씁니다. |
 | `down` | 컨테이너를 멈추고 지웁니다. 데이터와 설정은 남습니다. |
 | `check [--json] [--max-lag-bytes N]` | 읽기 전용 복제 상태 점검. `--prometheus` 출력도 지원합니다. |
-| `status [--json]` | 두 노드의 역할과 Valkey 버전, 복제 연결, replica 가 뒤처진 바이트 수, 카나리아가 replica 에 닿는 시간. 정상이면 종료 코드 0, 아니면 1. |
+| `serve [--listen HOST:PORT]` | [로드 밸런서](docs/routing.ko.md)를 위한 읽기 전용 HTTP 역할 검사. `/primary`, `/replica`, `/health`, `/state` 에 답합니다. |
+| `status [--json]` | 두 노드의 역할과 Valkey 버전, 복제 연결, replica 가 뒤처진 바이트 수, primary 가 쓰기를 받는지, 카나리아가 replica 에 닿는 시간. 정상이면 종료 코드 0, 아니면 1. |
 | `switch` | Valkey 의 `FAILOVER` 로 역할을 계획적으로 맞바꿉니다. 두 노드가 모두 살아 있어야 합니다. 어느 쪽에서 실행해도 됩니다. |
 | `promote --plan [--solo]` | 승격 후보와 손실 위험을 검토합니다. [승인 절차](docs/recovery.ko.md)를 거쳐야 역할이 바뀝니다. |
-| `rejoin [--yes]` | 옛 primary 였던 이 노드를 상대의 replica 로 만듭니다. `--yes` 가 없으면 이 노드에만 있는 것을 보여 주기만 합니다. 있으면 스냅샷부터 남깁니다. |
+| `rejoin [--yes]` | 옛 primary 였던 이 노드를 상대의 replica 로 만듭니다. `--yes` 가 없으면 이 노드에만 있는 것을 보여 주기만 합니다. 있으면 이 노드의 쓰기를 붙잡아 두고 스냅샷부터 남깁니다. |
 | `verify [--wait N] [--min-keys N] [--summary] [--ignore-ttl] [--json]` | 키, 만료 시각, 스트림 처리 상태를 비교합니다. 일치 0, 차이 1, 비교 불가 2. [검사 범위와 비용](docs/operations.ko.md#두-복사본-비교하기) |
 | `cli [인자]` | 이 노드의 관리자로 `valkey-cli` 를 실행합니다. |
 | `bundle [--out FILE]` | Valkey 이미지를 tar 파일로 저장하고 옆에 `FILE.sha256` 을 씁니다. 이미지를 받아 오지는 않으므로 그 장비에 이미지가 있어야 합니다. |
@@ -380,7 +390,9 @@ Nothing changed. Run again with --yes to keep a snapshot of this node and rejoin
 
 `--yes` 를 주면 노드가 스냅샷을
 `/data/valkeyduet-backup/before-rejoin-<시각>-<임의값>.rdb` 로 남긴 다음 상대를 따라갑니다.
-자기 데이터는 상대 것으로 바뀝니다. 호스트마다 잰 세 경우(옛 primary 를 죽였다가
+자기 데이터는 상대 것으로 바뀝니다. 스냅샷을 만들기 전부터 상대를 따라갈 때까지 이
+노드의 쓰기를 붙잡아 둡니다. 아직 이 노드에 접속하는 클라이언트는 기다리다가
+`READONLY` 를 받고, `rejoin` 은 경고를 출력합니다. 그래도 노드부터 격리하십시오. 호스트마다 잰 세 경우(옛 primary 를 죽였다가
 다시 띄운 경우, 회선만 끊기고 옛 primary 에 쓰기가 없었던 경우, 회선이 끊긴 동안
 옛 primary 에 20건을 쓴 경우) 모두 상대가 전체 사본을 보냈고(full resync), 버려진
 키는 스냅샷에 들어 있었습니다(t04). 스냅샷은 평범한 Valkey RDB 파일입니다. 다시
@@ -547,8 +559,9 @@ server     Valkey 9.2.2
 
 ## 알려진 한계
 
-- **자동 장애 조치도, 격리도, 클라이언트 전환도 없습니다.** 「먼저 읽어
-  주십시오」의 내용 전부입니다.
+- **자동 장애 조치도, 격리도 없습니다.** 「먼저 읽어 주십시오」의 내용 전부입니다.
+  클라이언트는 [로드 밸런서](docs/routing.ko.md)를 거치거나 두 주소를 모두 시도해야
+  primary 를 따라갑니다. HAProxy 와 keepalived 예시는 아직 실행해 보지 않았습니다.
 - **primary 가 멈추면 쓰기가 멈춥니다.** 사람이 replica 를 올릴 때까지입니다.
 - **`rejoin` 은 버립니다.** 그 노드에만 있던 쓰기는 스냅샷에만 남습니다. 잰 모든
   경우에 rejoin 은 전체 복사였고, 끊긴 동안 옛 primary 에 쓰기가 없었을 때도

@@ -656,6 +656,25 @@ and append three invalid bytes to its incremental log. Startup must fail
 before serving. Compare the damaged file's SHA-256 before and after startup
 and read the original value on the replica. Neither copy may change.
 
+### t15 to t17 Routing, refused writes, and a rejoin under load
+
+These came after the two release runs above. The numbers are from
+[one run on the arm64 host](../test/results/routing-arm64-docker.log).
+
+- **t15** asks two `valkeyduet serve` processes (`--interval 0.5`) for the role
+  of each node through a `switch`, a primary that refuses writes, a frozen
+  primary, a stopped primary and a manual promote. After the promote command
+  returned, the new primary answered 200 within 112 ms. After 20 s with a peer
+  that did not answer, 2 `valkey-cli` processes ran on the other node.
+- **t16** makes `/data` unwritable and runs a snapshot, so that Valkey refuses
+  every write with `MISCONF`. `check` and `status` must say so on both nodes.
+  The same with `maxmemory`.
+- **t17** leaves a client running on the old primary (`INCR` as fast as one
+  connection allows) while `rejoin --yes` runs. The last acknowledged number
+  was 96033, and the snapshot held 96033. The client then got `READONLY`. With
+  the version before this change, the same scenario had 48805 acknowledged and
+  35206 in the snapshot.
+
 ### Data in a host directory (`test/hostdir.sh`)
 
 The scenarios keep the data in named volumes. The README's quick start uses a

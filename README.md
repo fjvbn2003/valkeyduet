@@ -1,6 +1,6 @@
 # valkeyduet
 
-[한국어](README.ko.md) · [Quick start](#quick-start) · [Monitoring and recovery](docs/operations.md) · [Wiki](https://github.com/fjvbn2003/valkeyduet/wiki) · [Contribute](CONTRIBUTING.md) · [Security](SECURITY.md) · [![CI](https://github.com/fjvbn2003/valkeyduet/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/fjvbn2003/valkeyduet/actions/workflows/ci.yml)
+[한국어](README.ko.md) · [Quick start](#quick-start) · [Monitoring and recovery](docs/operations.md) · [Load balancers](docs/routing.md) · [Wiki](https://github.com/fjvbn2003/valkeyduet/wiki) · [Contribute](CONTRIBUTING.md) · [Security](SECURITY.md) · [![CI](https://github.com/fjvbn2003/valkeyduet/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/fjvbn2003/valkeyduet/actions/workflows/ci.yml)
 
 **Move writes between two Valkey servers on your terms.** Use a planned
 `switch` for maintenance, inspect the risk before a manual `promote`,
@@ -58,8 +58,10 @@ The replica still had the old value. Keep B read-only until an operator has isol
 >   older installation. [Open the returning copy on container loopback](docs/recovery.md#bringing-back-the-old-primary)
 >   to review its keys. Rejoining saves a snapshot before replacing its data.
 
-> - **Clients are not redirected.** The application has to know both
->   addresses.
+> - **Valkey does not redirect clients.** The application has to know both
+>   addresses, or connect through a load balancer that asks
+>   [`valkeyduet serve`](docs/routing.md) which node is the primary. Routing is
+>   not fencing: isolate the old primary before a promote all the same.
 >
 > If you need failover without a person, use three machines.
 
@@ -68,8 +70,10 @@ valkeyduet is one Python file (standard library only) that
 - starts the container with the settings a pair needs, or writes a Podman
   Quadlet unit for it (`up`, `quadlet`),
 - tells you who is primary, whether the replica is following, how far behind
-  it is, how long a write takes to arrive, and which Valkey version each node
-  runs (`status`),
+  it is, whether writes are accepted, how long one takes to arrive, and which
+  Valkey version each node runs (`status`),
+- answers HTTP role checks, so that HAProxy, keepalived or another load
+  balancer follows the primary (`serve`),
 - exchanges the roles without losing a write (`switch`),
 - makes the replica the primary when the primary is gone, after telling you
   what that can cost (`promote`),
@@ -208,9 +212,10 @@ bin/valkeyduet cli            # valkey-cli as the local admin
 bin/valkeyduet cli dbsize
 ```
 
-Applications connect to port 6379 of the primary and need both addresses:
-after a switch the old primary answers writes with `READONLY`, and the
-application must try the other node. Give applications their own ACL users in
+Applications connect to port 6379 of the primary. After a switch the old
+primary answers writes with `READONLY`, and the application must try the other
+node. It needs both addresses for that, or a [load balancer that follows the
+primary](docs/routing.md). Give applications their own ACL users in
 a file and pass it to `up` on both nodes with `--extra-config`; ACL users are
 not replicated (checked once by hand on the arm64 host, see
 [docs/scenarios.md](docs/scenarios.md#supplementary-check)).
@@ -239,7 +244,9 @@ and [upgrade instructions](docs/recovery.md).
 ## Monitor an existing pair
 
 Use `check` for periodic, read-only monitoring of roles, replication IDs, link and offset gap.
-`status` attempts a real test write by default.
+`status` also sends a test message through replication by default.
+Both ask the primary whether it accepts writes, without writing a key. A
+primary that refuses them (failed save, `maxmemory`) is not healthy.
 
 ```sh
 bin/valkeyduet check --json
@@ -250,6 +257,7 @@ A healthy check exits 0. A degraded check exits 1. The threshold above is an exa
 A failed administrative login can coexist with a live replication link. Isolate the old primary before making a promotion decision.
 
 See the [operations guide](docs/operations.md) for metrics and recovery steps.
+To let a load balancer follow the primary, run [`serve`](docs/routing.md).
 To try a partition on a disposable pair, run
 `./duet-lab run valkey --report replay.html` in [Duet Lab](https://github.com/fjvbn2003/duet-lab).
 
@@ -265,10 +273,11 @@ default `valkeyduet`). Only `switch` changes anything on the other node.
 | `quadlet ...` | Writes the same container as a Podman Quadlet unit. |
 | `down` | Stops and removes the container. Data and config stay. |
 | `check [--json] [--max-lag-bytes N]` | Read-only replication checks. Also accepts `--prometheus`. |
-| `status [--json]` | Roles and the Valkey version of both nodes, the replication link, how many bytes the replica is behind, and the time a canary takes to reach the replica. Exit 0 healthy, 1 degraded. |
+| `serve [--listen HOST:PORT]` | Read-only HTTP role checks on `/primary`, `/replica`, `/health` and `/state` for a [load balancer](docs/routing.md). |
+| `status [--json]` | Roles and the Valkey version of both nodes, the replication link, how many bytes the replica is behind, whether the primary accepts writes, and the time a canary takes to reach the replica. Exit 0 healthy, 1 degraded. |
 | `switch` | Planned exchange of roles with Valkey's `FAILOVER`. Needs both nodes. Run it on either one. |
 | `promote --plan [--solo]` | Review the candidate and loss risk. Complete [operator confirmation](docs/recovery.md) to change the role. |
-| `rejoin [--yes]` | This node, a former primary, becomes a replica of the peer. Without `--yes` it only shows what this node has that the peer does not. With it, a snapshot is kept first. |
+| `rejoin [--yes]` | This node, a former primary, becomes a replica of the peer. Without `--yes` it only shows what this node has that the peer does not. With it, writes on this node are held and a snapshot is kept first. |
 | `verify [--wait N] [--min-keys N] [--summary] [--ignore-ttl] [--json]` | Compare keys, expiry and stream recovery state. Exit 0 for a match, 1 for differences, 2 if comparison is incomplete. [Scope and cost](docs/operations.md#compare-both-copies). |
 | `cli [ARGS]` | `valkey-cli` on this node as the local admin. |
 | `bundle [--out FILE]` | Saves the Valkey image to a tar file and writes `FILE.sha256` next to it. Does not pull: the image must be on the machine. |
@@ -388,7 +397,9 @@ Nothing changed. Run again with --yes to keep a snapshot of this node and rejoin
 
 With `--yes` the node writes a snapshot to
 `/data/valkeyduet-backup/before-rejoin-<time>-<nonce>.rdb`, then follows the peer.
-Its own data is replaced. In the three cases measured on each host (old
+Its own data is replaced. Writes on the node are held from before the snapshot
+until it follows the peer. A client that still reaches it waits, then gets
+`READONLY`, and `rejoin` prints a warning. Isolate the node first anyway. In the three cases measured on each host (old
 primary killed and restarted; link cut with no write on the old primary; link
 cut with 20 writes on it) the peer sent a complete copy every time (full
 resync), and the discarded keys were in the snapshot (t04). The snapshot is a
@@ -560,8 +571,10 @@ tests; compare image ids, not digests, between a pulled and a loaded image.)
 
 ## Known limitations
 
-- **No automatic failover, no fencing, no client redirection.** Everything in
-  "Read this first".
+- **No automatic failover, no fencing.** Everything in "Read this first".
+  Clients follow the primary only through [a load balancer](docs/routing.md) or
+  by trying both addresses. The HAProxy and keepalived examples have not been
+  run yet.
 - **Writes stop when the primary stops** until a person promotes the replica.
 - **`rejoin` discards.** The node's own writes survive only in the snapshot.
   In all measured cases the rejoin was a full copy, also when the old primary
