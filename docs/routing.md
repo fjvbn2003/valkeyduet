@@ -84,7 +84,12 @@ and never start a probe. A probe that hangs is ended inside the container too.
 
 ## As a systemd user unit
 
-`~/.config/systemd/user/valkeyduet-serve.service`, with your own path and address:
+Copy [valkeyduet-serve.service](../examples/routing/valkeyduet-serve.service) to
+`~/.config/systemd/user/` and put in your own path and address.
+
+<!-- routing-ci: systemd -->
+> Not run yet. `test/routing.sh systemd` checks this file and starts it in a
+> user session.
 
 ```ini
 [Unit]
@@ -107,12 +112,17 @@ journalctl --user -u valkeyduet-serve     # one line each time an answer changes
 ```
 
 This unit may start at boot. It answers 503 until the node runs, and it does not
-start the node.
+start the node. With Docker on a server that also has Podman, add
+`Environment=VALKEYDUET_RUNTIME=docker` under `[Service]`.
 
 ## HAProxy
 
-> Not run yet. HAProxy was not installed where `serve` was tested. Check the
-> file with `haproxy -c -f haproxy.cfg` and rehearse a switch before you use it.
+The file is [haproxy.cfg](../examples/routing/haproxy.cfg).
+
+<!-- routing-ci: haproxy -->
+> Not run yet. `test/routing.sh haproxy` runs this file with HAProxy between a
+> client and two nodes. Check your own copy with `haproxy -c -f haproxy.cfg` and
+> rehearse a switch before you use it.
 
 ```text
 global
@@ -156,15 +166,21 @@ backend valkey_replica
   client whose write was under way has to treat it as unknown and check.
 - Do not mark a server as `backup`. HAProxy would then count one server when both
   say "primary", and the `reject` line would not work.
+- The `reject` line stops new connections only. With two primaries both servers
+  stay up, so a session that was already open keeps writing to the old one.
 - When the replica is down the read port has no server. Send the application to
-  the write port, or let it fail.
+  the write port, or let it fail. When the primary is down the read port has no
+  server either, because `/replica` is 503 while the link is down.
 
 ## keepalived
 
-> Not run yet, for the same reason.
+<!-- routing-ci: keepalived -->
+> Not run yet. `test/routing.sh keepalived` runs this file in two network
+> namespaces, with a stand-in for `/primary`.
 
-keepalived moves an address between the two servers. Write the same file on both
-and change `unicast_src_ip` and `unicast_peer`.
+keepalived moves an address between the two servers. Put
+[keepalived.conf](../examples/routing/keepalived.conf) on both. On the second
+server, exchange the addresses in `unicast_src_ip` and `unicast_peer`.
 
 ```text
 global_defs {
@@ -218,5 +234,21 @@ vrrp_instance valkey {
 against two real nodes. The answers followed a switch, refused writes, a frozen
 primary, a stopped primary and a manual promote.
 [The log of one run](../test/results/routing-arm64-docker.log) has the times.
-`test/test_serve.py` covers every reason above without a container. The
-configurations for HAProxy, keepalived and systemd have not been run.
+`test/test_serve.py` covers every reason above without a container.
+
+`test/routing.sh` runs the three files as they are shipped and replaces only
+addresses, ports, paths and the container name.
+
+<!-- routing-ci: summary -->
+The configurations for HAProxy, keepalived and systemd have not been run yet.
+
+```sh
+test/routing.sh                  # all three parts, needs Linux
+test/routing.sh haproxy          # one part
+```
+
+A part whose program is missing is skipped, and the script then ends with
+status 77. Without HAProxy the first part still checks what `serve` tells a
+balancer in each step. The keepalived part needs root or `sudo` without a
+password. The systemd part writes a unit with a name of its own to
+`~/.config/systemd/user/` and removes it at the end.

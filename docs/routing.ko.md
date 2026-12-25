@@ -82,7 +82,12 @@ curl -i http://127.0.0.1:8009/primary
 
 ## systemd 사용자 유닛으로 실행하기
 
-`~/.config/systemd/user/valkeyduet-serve.service` 파일에 실제 경로와 주소를 적습니다.
+[valkeyduet-serve.service](../examples/routing/valkeyduet-serve.service)를
+`~/.config/systemd/user/`에 복사하고 실제 경로와 주소로 고칩니다.
+
+<!-- routing-ci: systemd -->
+> 아직 실행해 보지 않았습니다. `test/routing.sh systemd`가 이 파일을 검사하고 사용자
+> 세션에서 시작합니다.
 
 ```ini
 [Unit]
@@ -105,12 +110,17 @@ journalctl --user -u valkeyduet-serve     # 응답이 바뀔 때마다 한 줄
 ```
 
 이 유닛은 부팅할 때 자동으로 시작해도 됩니다. 노드가 실행되기 전에는 503을 답하며, 노드를
-대신 시작하지 않습니다.
+대신 시작하지 않습니다. Podman도 설치된 서버에서 Docker를 쓴다면 `[Service]` 아래에
+`Environment=VALKEYDUET_RUNTIME=docker`를 추가하세요.
 
 ## HAProxy
 
-> 아직 실행해 보지 않았습니다. `serve`를 시험한 장비에 HAProxy가 없었습니다. 사용하기
-> 전에 `haproxy -c -f haproxy.cfg`로 파일을 검사하고 전환을 연습하세요.
+파일은 [haproxy.cfg](../examples/routing/haproxy.cfg)에 있습니다.
+
+<!-- routing-ci: haproxy -->
+> 아직 실행해 보지 않았습니다. `test/routing.sh haproxy`가 클라이언트와 노드 두 대 사이에
+> HAProxy를 두고 이 파일을 실행합니다. 고친 파일은 `haproxy -c -f haproxy.cfg`로 검사하고,
+> 사용하기 전에 전환을 연습하세요.
 
 ```text
 global
@@ -125,7 +135,7 @@ defaults
 
 frontend valkey_write
     bind 127.0.0.1:6379
-    # 두 서버가 모두 프라이머리라고 답하면 스플릿 브레인입니다. 새 클라이언트를 받지 않습니다.
+    # Two servers that both say "primary" are a split brain. Take no new clients.
     tcp-request connection reject if { nbsrv(valkey_primary) gt 1 }
     default_backend valkey_primary
 
@@ -136,7 +146,7 @@ backend valkey_primary
     server valkey1 192.0.2.11:6379
     server valkey2 192.0.2.12:6379
 
-# 복제본은 뒤처집니다. 오래된 값을 읽어도 되는 조회에만 이 포트를 씁니다.
+# Replicas lag. Use this port only for reads that may be old.
 frontend valkey_read
     bind 127.0.0.1:6380
     default_backend valkey_replica
@@ -149,20 +159,29 @@ backend valkey_replica
     server valkey2 192.0.2.12:6379
 ```
 
+- `tcp-request connection reject` 줄은 두 서버가 모두 프라이머리라고 답할 때, 즉 스플릿
+  브레인일 때 새 클라이언트를 받지 않습니다.
+- 복제본은 뒤처집니다. 6380 포트는 오래된 값을 읽어도 되는 조회에만 쓰세요.
 - 애플리케이션이 있는 장비나, 애플리케이션만 닿을 수 있는 주소에서 받으세요.
 - `on-marked-down shutdown-sessions`는 이전 프라이머리로 열린 세션을 끊습니다. 쓰기를 보내던
   클라이언트는 결과를 알 수 없는 것으로 보고 확인해야 합니다.
 - 서버를 `backup`으로 지정하지 마세요. 둘 다 프라이머리라고 답해도 HAProxy가 한 대로 세기
   때문에 `reject` 줄이 동작하지 않습니다.
+- `reject` 줄은 새 연결만 막습니다. 프라이머리가 둘이어도 두 서버 모두 정상으로 보이므로,
+  이미 열려 있던 세션은 이전 프라이머리에 계속 씁니다.
 - 복제본이 멈추면 읽기 포트에 연결할 서버가 없습니다. 애플리케이션이 쓰기 포트를 쓰게 하거나
-  실패로 처리하세요.
+  실패로 처리하세요. 프라이머리가 멈췄을 때도 마찬가지입니다. 복제 연결이 끊긴 동안에는
+  `/replica`도 503이기 때문입니다.
 
 ## keepalived
 
-> 같은 이유로 아직 실행해 보지 않았습니다.
+<!-- routing-ci: keepalived -->
+> 아직 실행해 보지 않았습니다. `test/routing.sh keepalived`가 네트워크 네임스페이스 두 개에서
+> 이 파일을 실행합니다. `/primary`에는 `serve` 대신 시험용 서버가 답합니다.
 
-keepalived는 주소 하나를 두 서버 사이에서 옮깁니다. 양쪽에 같은 파일을 두고 `unicast_src_ip`와
-`unicast_peer`만 바꿉니다.
+keepalived는 주소 하나를 두 서버 사이에서 옮깁니다. 양쪽에
+[keepalived.conf](../examples/routing/keepalived.conf)를 두고, 두 번째 서버에서는
+`unicast_src_ip`와 `unicast_peer`의 주소를 맞바꿉니다.
 
 ```text
 global_defs {
@@ -213,5 +232,20 @@ vrrp_instance valkey {
 `test/scenarios.sh`의 `t15`는 실제 노드 두 대에 `--interval 0.5`로 `serve`를 하나씩 띄웁니다.
 전환, 쓰기 거부, 얼어붙은 프라이머리, 멈춘 프라이머리, 수동 승격을 거치는 동안 응답이 상태를
 따라가는지 확인했습니다. 걸린 시간은 [한 번 실행한 로그](../test/results/routing-arm64-docker.log)에
-있습니다. `test/test_serve.py`는 위의 원인을 컨테이너 없이 모두 검사합니다. HAProxy, keepalived,
-systemd 설정은 아직 실행하지 않았습니다.
+있습니다. `test/test_serve.py`는 위의 원인을 컨테이너 없이 모두 검사합니다.
+
+`test/routing.sh`는 저장소에 있는 세 파일을 그대로 실행합니다. 주소, 포트, 경로, 컨테이너
+이름만 바꿉니다.
+
+<!-- routing-ci: summary -->
+HAProxy, keepalived, systemd 설정은 아직 실행하지 않았습니다.
+
+```sh
+test/routing.sh                  # 세 부분 모두. Linux가 필요합니다
+test/routing.sh haproxy          # 한 부분만
+```
+
+필요한 프로그램이 없는 부분은 건너뛰고, 이때 종료 상태는 77입니다. HAProxy가 없어도 첫
+부분은 단계마다 `serve`가 로드 밸런서에 무엇을 답하는지 검사합니다. keepalived 부분에는
+root 권한이나 비밀번호 없는 `sudo`가 필요합니다. systemd 부분은 고유한 이름의 유닛을
+`~/.config/systemd/user/`에 만들고 끝나면 지웁니다.

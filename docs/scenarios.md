@@ -675,6 +675,27 @@ These came after the two release runs above. The numbers are from
   the version before this change, the same scenario had 48805 acknowledged and
   35206 in the snapshot.
 
+### The load balancer examples (`test/routing.sh`)
+
+This script runs the files in `examples/routing/` and prints every address,
+port, path and name it replaced.
+
+- **haproxy** starts two nodes, two `serve` with their default intervals and
+  one HAProxy. New writing connections run all the time. The log says when the
+  last write was accepted by the old primary and the first by the new one. The
+  steps are a `switch`, a stopped primary with a manual promote, the return of
+  that node, and two primaries that cannot see each other.
+- **keepalived** joins two network namespaces and runs one keepalived in each.
+  `/primary` comes from a small server in `test/balancer.py`, so this part says
+  nothing about `serve`. A monitor reads both sides about every 50 ms and
+  records who has the address. To cut the link, each side sends to a hardware
+  address that nobody has. The interfaces stay up, as they do behind a switch.
+- **systemd** checks the unit with `systemd-analyze verify` and starts it in a
+  user session, without a node first and then with one.
+
+<!-- routing-ci: scenarios -->
+There is no result of these three parts yet.
+
 ### Data in a host directory (`test/hostdir.sh`)
 
 The scenarios keep the data in named volumes. The README's quick start uses a

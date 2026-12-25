@@ -561,7 +561,8 @@ server     Valkey 9.2.2
 
 - **자동 장애 조치도, 격리도 없습니다.** 「먼저 읽어 주십시오」의 내용 전부입니다.
   클라이언트는 [로드 밸런서](docs/routing.ko.md)를 거치거나 두 주소를 모두 시도해야
-  primary 를 따라갑니다. HAProxy 와 keepalived 예시는 아직 실행해 보지 않았습니다.
+  primary 를 따라갑니다. <!-- routing-ci: readme --> HAProxy 와 keepalived 예시는 아직
+  실행해 보지 않았습니다.
 - **primary 가 멈추면 쓰기가 멈춥니다.** 사람이 replica 를 올릴 때까지입니다.
 - **`rejoin` 은 버립니다.** 그 노드에만 있던 쓰기는 스냅샷에만 남습니다. 잰 모든
   경우에 rejoin 은 전체 복사였고, 끊긴 동안 옛 primary 에 쓰기가 없었을 때도
@@ -592,6 +593,7 @@ server     Valkey 9.2.2
 make lint                   # 도구와 스크립트의 문법. shellcheck 가 있으면 그것도
 make test                   # 모든 시나리오. 두 시험 호스트에서 13~15분
 make test T="t01 t02"       # 일부만
+make routing                # HAProxy, keepalived, systemd 예시. 이 프로그램들과 Linux가 필요합니다
 make clean                  # 목록에서 ID를 확인한 후 make clean RUN=<실행-ID> 사용
 ```
 
@@ -599,7 +601,8 @@ make clean                  # 목록에서 ID를 확인한 후 make clean RUN=<�
 테스트 전용 태그를 지웠다가 파일에서 복원하는 `test/offline.sh`입니다.
 기존 Valkey 이미지와 태그는 보존합니다. CI 는 pull request 마다 `make lint STRICT=1`(ShellCheck 포함),
 `test/scenarios.sh`, `test/hostdir.sh` 를 돌리고, 두 스크립트는 Docker 와 Podman
-으로 한 번씩 돕니다. 규칙은 [CONTRIBUTING.md](CONTRIBUTING.md) 에 있습니다.
+으로 한 번씩 돕니다. `routing` 작업은 `test/routing.sh` 를 돌립니다. HAProxy 부분은
+두 런타임 모두에서, 나머지는 Docker 에서만 실행합니다. 규칙은 [CONTRIBUTING.md](CONTRIBUTING.md) 에 있습니다.
 
 ## 관련 프로젝트
 

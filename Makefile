@@ -4,6 +4,7 @@
 #   make test               all failure scenarios (two Valkey containers on this machine)
 #   make test T="t01 t02"   only these scenarios
 #   make compare            see which nodes accept writes after four commands and check Sentinel majority
+#   make routing            run the load balancer examples; needs HAProxy, keepalived and Linux for all of it
 #   make clean              list retained runs, then use make clean RUN=<run-id>
 #
 # The runtime is Podman, or Docker where there is no Podman; VALKEYDUET_RUNTIME=docker forces Docker.
@@ -11,10 +12,10 @@
 SHELL := /bin/bash
 SCRIPTS := $(wildcard test/*.sh)
 
-.PHONY: lint unit test clean compare
+.PHONY: lint unit test clean compare routing
 
 lint:
-	python3 -m py_compile bin/valkeyduet test/probe.py
+	python3 -m py_compile bin/valkeyduet test/probe.py test/balancer.py
 	@for f in $(SCRIPTS); do echo "bash -n $$f"; bash -n "$$f" || exit 1; done
 	@if command -v shellcheck >/dev/null 2>&1; then \
 	  echo "shellcheck -S warning $(SCRIPTS)"; shellcheck -S warning $(SCRIPTS); \
@@ -30,6 +31,7 @@ unit:
 	python3 test/test_verify.py
 	python3 test/test_operations.py
 	python3 test/test_serve.py
+	python3 -B test/test_routing_examples.py
 	python3 test/test_promotion.py
 	python3 test/test_session.py
 	python3 test/test_start.py
@@ -40,6 +42,9 @@ unit:
 compare:
 	test/compare-roles.sh
 	test/compare-sentinel.sh
+
+routing:
+	test/routing.sh $(PART)
 
 test: unit
 	test/scenarios.sh $(T)

@@ -573,8 +573,8 @@ tests; compare image ids, not digests, between a pulled and a loaded image.)
 
 - **No automatic failover, no fencing.** Everything in "Read this first".
   Clients follow the primary only through [a load balancer](docs/routing.md) or
-  by trying both addresses. The HAProxy and keepalived examples have not been
-  run yet.
+  by trying both addresses. <!-- routing-ci: readme --> The HAProxy and
+  keepalived examples have not been run yet.
 - **Writes stop when the primary stops** until a person promotes the replica.
 - **`rejoin` discards.** The node's own writes survive only in the snapshot.
   In all measured cases the rejoin was a full copy, also when the old primary
@@ -606,6 +606,7 @@ tests; compare image ids, not digests, between a pulled and a loaded image.)
 make lint                   # syntax of the tool and the scripts; shellcheck if installed
 make test                   # all scenarios; 13 to 15 minutes on the two test hosts
 make test T="t01 t02"       # some of them
+make routing                # the HAProxy, keepalived and systemd examples; needs those programs and Linux
 make clean                  # list runs, then use make clean RUN=<run-id>
 ```
 
@@ -613,7 +614,8 @@ The other checks are run directly: `test/hostdir.sh`, `test/walkthrough.sh`,
 and `test/offline.sh`, which saves a private test tag, removes that tag and
 restores it from the archive. The source image stays in the local cache. CI runs `make lint STRICT=1` (with ShellCheck),
 `test/scenarios.sh` and `test/hostdir.sh` on every pull request, the two
-scripts once with Docker and once with Podman.
+scripts once with Docker and once with Podman. The job `routing` runs
+`test/routing.sh`: the HAProxy part with both, the rest with Docker only.
 [CONTRIBUTING.md](CONTRIBUTING.md) has the rules.
 
 ## Related

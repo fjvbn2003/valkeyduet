@@ -91,7 +91,12 @@ While the version is 0.x, any release may change commands, options or output.
 - `serve`: read-only HTTP role checks on `/primary`, `/replica`, `/health` and
   `/state`, so that HAProxy, keepalived or another load balancer follows a
   `switch` or a manual `promote`. See [routing](docs/routing.md). Routing is not
-  fencing. The HAProxy, keepalived and systemd examples have not been run yet.
+  fencing.
+- The HAProxy, keepalived and systemd examples of the routing guide are files in
+  `examples/routing/`. `test/routing.sh` runs them with replaced addresses,
+  ports, paths and container name, and CI does so on Ubuntu 24.04. `make routing`
+  starts it. A unit test fails if the guide and the files
+  differ. <!-- routing-ci: changelog --> There is no result of these runs yet.
 - Read-only `check` with JSON schema 1, Prometheus gauges and per-probe timeouts.
   See the [operations guide](docs/operations.md) and [two-guest trial](test/results/operations.md).
 - Check roles, replication history and lag without writing a canary.

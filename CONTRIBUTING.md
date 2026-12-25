@@ -89,10 +89,13 @@ Include the output of `valkeyduet version` from both nodes.
   make test                                        # all scenarios
   VALKEYDUET_RUNTIME=docker make test T=t02        # Docker, one scenario
   test/hostdir.sh                                  # data in a host directory
+  test/routing.sh                                  # HAProxy, keepalived and systemd examples
   ```
 
   They start two Valkey containers and three local networks.
   `t15` also starts two `valkeyduet serve` processes on free loopback ports.
+  `test/routing.sh` skips the parts whose programs are missing and then ends
+  with status 77. Its keepalived part uses `sudo` for two network namespaces.
   The scenarios took 13 to 15 minutes on the two hosts in
   [the original test results](test/results/README.md).
 - `test/offline.sh` removes a temporary tag, loads the tag from the

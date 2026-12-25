@@ -14,6 +14,8 @@ IMG=${VALKEYDUET_IMAGE:-docker.io/valkey/valkey:9.2}
 PA=${VALKEYDUET_TEST_PORT_A:-16379}
 PB=${VALKEYDUET_TEST_PORT_B:-26379}
 LINK_SUBNET=10.94.0.0/24
+# more options for `network create` of the link network
+LINK_OPTS=''
 IP_A=10.94.0.11
 IP_B=10.94.0.12
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -146,7 +148,8 @@ wait_healthy() {
 rig_up() {
   local t0
   rig_down; mkdir -p "$WORK"
-  $CT network create --subnet $LINK_SUBNET ${RIG}-link >/dev/null || return 1
+  # shellcheck disable=SC2086
+  $CT network create $LINK_OPTS --subnet $LINK_SUBNET ${RIG}-link >/dev/null || return 1
   $CT network create ${RIG}-lan-a >/dev/null || return 1
   $CT network create ${RIG}-lan-b >/dev/null || return 1
   [ -s "$WORK/secret" ] || (umask 077; $V secret > "$WORK/secret")
