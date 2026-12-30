@@ -2,8 +2,29 @@
 
 [한국어](CONTRIBUTING.ko.md) · [Branches and releases](BRANCHING.md) · [Security](SECURITY.md)
 
-A useful first contribution can be a failing test, clearer example,
-translation or a brief account of a restore drill. Cover a replica loading or reconnecting during a health check.
+A diagnostic ends with `Connection refused`. It starts with `AUTH failed`.
+Does that tell us the peer is down?
+
+## When a line arrives in pieces
+
+Run these [session tests](test/test_session.py) from the repository root
+on Linux or macOS with Python 3.9+. They feed bytes to `os.read` without
+connecting to Valkey.
+
+```sh
+python3 -B test/test_session.py -v -k complete_diagnostic -k authentication_errors
+```
+
+The first test tries every two-part split of a timeout message.
+Even a split inside `timed` must leave the diagnostic intact.
+
+The second appends `Connection refused` to an authentication error.
+The result must retain `AUTH failed` and drop the sensitive server text.
+`require_missing_peer` stops the operation because this reply cannot
+establish that the other node is down.
+
+Use a short synthetic message for a new case. Identify which decision in
+[manual recovery](docs/recovery.md) it should stop.
 
 ## Start with a small reproduction
 
@@ -11,8 +32,8 @@ translation or a brief account of a restore drill. Cover a replica loading or re
    Include the command, versions, expected behavior and the smallest
    synthetic fixture that demonstrates the problem.
 2. Fork the project and create a short-lived branch from current `main`.
-3. Run the offline checks below, add a failing regression and run them again
-   after the fix. Exercise the changed behavior on a disposable host.
+3. Run the offline checks below. For a bug, reproduce it in a test first,
+   then run the checks again after the fix. Exercise the changed behavior on a disposable host.
 4. Open a focused pull request against `main`. Describe the risk to existing
    data, test output, compatibility and how an operator can roll back.
    Drafts are welcome for early feedback.
