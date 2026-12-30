@@ -521,6 +521,16 @@ differ, is in [docs/scenarios.md](docs/scenarios.md).
 
 ## Tested with
 
+**The VM is up but Valkey is still down.** That was the expected result in
+our [Ubuntu reboot test](test/results/ubuntu/rolling-reboot.json). We installed
+the units without an automatic start target. After restarting B, we checked
+that its unit was inactive and started it as the same replica. We repeated
+the check on A and started it as the original primary. Both returned `v4`
+after the last write.
+
+In a [separate network cut](test/results/ubuntu/two-guest.json), B still held
+`v1` after A accepted `v2`. A quiet replica may be missing an accepted write.
+
 valkeyduet 0.1.0. Each line is one run. The header of every log is printed by
 the test itself.
 
