@@ -1,6 +1,6 @@
 # valkeyduet
 
-[English](README.md) · [빠른 시작](#빠른-시작) · [모니터링과 복구](docs/operations.ko.md) · [로드 밸런서](docs/routing.ko.md) · [Wiki](https://github.com/fjvbn2003/valkeyduet/wiki) · [기여 안내](CONTRIBUTING.ko.md) · [보안 제보](SECURITY.md) · [![CI](https://github.com/fjvbn2003/valkeyduet/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/fjvbn2003/valkeyduet/actions/workflows/ci.yml)
+[English](README.md) · [그림으로 보기](#128개-중-b에-남은-키-64개) · [빠른 시작](#빠른-시작) · [모니터링과 복구](docs/operations.ko.md) · [로드 밸런서](docs/routing.ko.md) · [Wiki](https://github.com/fjvbn2003/valkeyduet/wiki) · [기여 안내](CONTRIBUTING.ko.md) · [보안 제보](SECURITY.md) · [![CI](https://github.com/fjvbn2003/valkeyduet/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/fjvbn2003/valkeyduet/actions/workflows/ci.yml)
 
 **Valkey 서버 두 대에서 언제 쓰기 역할을 넘길지 직접 결정합니다.**
 정기 점검에는 `switch`를 사용하고, 장애 시에는 수동 승격 전에 데이터 유실 위험을
@@ -10,7 +10,7 @@ Podman 또는 Docker에 프라이머리 한 대와 복제본 한 대를 둡니�
 
 [SET은 128건 성공했는데 B에는 키가 64개만 남은 실험](https://fjvbn2003.github.io/duet-lab/cases/ko/valkeyduet.html). 복제 연결을 끊고 A를 멈췄습니다. A를 격리할 수 없다면 B를 읽기 전용으로 유지하세요. 최근 하트비트만으로 남은 쓰기 건수를 알 수 없습니다. [설치 없이 재생](https://fjvbn2003.github.io/duet-lab/?engine=valkey&lang=ko).
 
-## B는 언제 A보다 뒤처졌나요?
+## 복제본에서 읽은 이전 값
 
 `main`에서 **Code → Download ZIP**을 선택하고 압축을 푼 `valkeyduet-main` 폴더에서 실행하세요. Git으로 받았다면 저장소 최상위 폴더를 사용하세요.
 
@@ -29,7 +29,15 @@ valkeyduet  기록 재생
 재연결  A=v2  B=v2  검사 통과
 ```
 
-복제본에는 이전 값이 남았습니다. 운영자가 A를 격리하고 어떤 쓰기가 B에 도착했는지 확인할 때까지 B를 읽기 전용으로 두세요. 마지막 줄에서 일치를 확인한 범위는 표본 한 건입니다.
+연결이 돌아오자 두 곳에서 이 키의 값이 `v2`로 일치했습니다. 다른 키가 B에 도착했는지는 따로 확인해야 합니다. A를 격리하고 쓰기 내역을 대조할 때까지 B는 읽기 전용으로 두세요.
+
+### 128개 중 B에 남은 키 64개
+
+[![격리한 A의 사본에는 키 128개가 있고 B에는 처음 64개만 남았습니다.](docs/recovery.ko.svg)](https://fjvbn2003.github.io/duet-lab/flow.html?tool=valkeyduet&lang=ko&step=1)
+
+이번에는 키 128개에 대한 성공 응답을 기록하고 A를 멈췄습니다. B에는 연결을 끊기 전에 쓴 64개만 남았습니다. 원래 A의 볼륨을 격리해 열었을 때는 128개가 모두 있었습니다. 이 차이를 확인하는 동안 B는 읽기 전용으로 유지했습니다.
+
+[직접 조작하기](https://fjvbn2003.github.io/duet-lab/flow.html?tool=valkeyduet&lang=ko&step=1) · [짧은 GIF 보기](https://fjvbn2003.github.io/duet-lab/animations/valkeyduet.ko.gif) · [복구 전 확인 순서](https://github.com/fjvbn2003/duet-lab/wiki/Recovery-decisions-KO)
 
 ## 배포 전 확인 사항
 

@@ -1,6 +1,6 @@
 # valkeyduet
 
-[한국어](README.ko.md) · [Quick start](#quick-start) · [Monitoring and recovery](docs/operations.md) · [Load balancers](docs/routing.md) · [Wiki](https://github.com/fjvbn2003/valkeyduet/wiki) · [Contribute](CONTRIBUTING.md) · [Security](SECURITY.md) · [![CI](https://github.com/fjvbn2003/valkeyduet/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/fjvbn2003/valkeyduet/actions/workflows/ci.yml)
+[한국어](README.ko.md) · [Illustrated drill](#only-64-of-128-keys-made-it-to-b) · [Quick start](#quick-start) · [Monitoring and recovery](docs/operations.md) · [Load balancers](docs/routing.md) · [Wiki](https://github.com/fjvbn2003/valkeyduet/wiki) · [Contribute](CONTRIBUTING.md) · [Security](SECURITY.md) · [![CI](https://github.com/fjvbn2003/valkeyduet/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/fjvbn2003/valkeyduet/actions/workflows/ci.yml)
 
 **Move writes between two Valkey servers on your terms.** Use a planned
 `switch` for maintenance, inspect the risk before a manual `promote`,
@@ -10,7 +10,7 @@ Sentinel, third voter or automatic failover.
 
 [128 successful SETs, only 64 keys on B](https://fjvbn2003.github.io/duet-lab/cases/valkeyduet.html). We cut replication and stopped A. Keep B read-only if you cannot isolate A. A recent heartbeat cannot tell you how many writes survived. [Replay the outage](https://fjvbn2003.github.io/duet-lab/?engine=valkey).
 
-## When did B fall behind A?
+## A stale read on the replica
 
 On `main`, choose **Code → Download ZIP**. Open the extracted `valkeyduet-main` directory or the root of your clone.
 
@@ -29,7 +29,15 @@ partitioned  A=v2  B=v1  peer_unavailable
 reconnected  A=v2  B=v2  check passed
 ```
 
-The replica still had the old value. Keep B read-only until an operator has isolated A and checked which writes reached B. The last line confirms that one sample matched.
+The final GET returned `v2` on both hosts for this one key. Other writes need their own checks. Keep B read-only until an operator has isolated A and accounted for the writes.
+
+### Only 64 of 128 keys made it to B
+
+[![The isolated copy of A has 128 keys. B contains only the first 64.](docs/recovery.svg)](https://fjvbn2003.github.io/duet-lab/flow.html?tool=valkeyduet&lang=en&step=1)
+
+We logged 128 successful SETs, then stopped A. B held only the first 64 keys, written before we cut the link. A copy of A’s volume, opened in isolation, held all 128. We kept B read-only while comparing the two.
+
+[Interactive walkthrough](https://fjvbn2003.github.io/duet-lab/flow.html?tool=valkeyduet&lang=en&step=1) · [Watch the GIF](https://fjvbn2003.github.io/duet-lab/animations/valkeyduet.gif) · [Recovery checklist](https://github.com/fjvbn2003/duet-lab/wiki/Recovery-decisions)
 
 ## Before you deploy
 
