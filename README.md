@@ -41,39 +41,33 @@ We logged 128 successful SETs, then stopped A. B held only the first 64 keys, wr
 
 ## Before you deploy
 
-> **Read this first.**
+> **Keep the replica read-only until an operator approves recovery.**
+> An unreachable primary may still be serving clients. This pair never
+> promotes a replica automatically. Fence the old writer and reconcile
+> acknowledged requests before [manual recovery](docs/recovery.md).
 >
-> - **There is no automatic failover by default.** When the primary dies, writes stop
->   until a person confirms [manual recovery](docs/recovery.md) on the replica. Two nodes cannot
->   tell a dead peer from a cut link, and a replica that promotes itself on a
->   cut link gives you two primaries.
-> - **Acknowledged writes can be lost.** Replication is asynchronous: a write
->   the primary acknowledged may not be on the replica, and `promote` then
->   loses it. Measured on the test rig (t03): when the primary first lost the
->   link to its replica, went on serving its client for 2 s and was then
->   killed, every write it had acknowledged after the break was gone, 417 of
->   976 on one host and 286 of 654 on the other. With `--require-replica` and
->   15 s between the break and the kill, 2019 and 1482 acknowledged writes were
->   gone. When the primary was killed while the link was healthy, no
->   acknowledged write was missing in 8 runs on either host (557902 and
->   67114 acknowledged writes). Six [stops across two VMs](docs/two-host-test.md)
->   with a healthy link also lost no acknowledged keys. These observations
->   give no guarantee for another connection or workload. In a [later test
->   with the link still connected](test/results/acknowledgements.md), **9 of
->   3,100 acknowledged keys were missing** with 100 kB values in batches of 50.
+> - **The primary can acknowledge writes before they reach the replica.**
+>   In t03 we cut the replication link, kept writing for 2 s and stopped
+>   the primary. The replicas lacked 417 of 976 and 286 of 654 acknowledged
+>   writes on the two hosts. These were all the writes after the cut.
+>   With `--require-replica` and 15 s before the stop, the gaps were
+>   2,019 and 1,482 acknowledged writes.
+> - **A healthy link alone is inconclusive.** With the link up, eight stops
+>   per host left no gaps among 557,902 and 67,114 acknowledged writes.
+>   Six [stops across two VMs](docs/two-host-test.md) also left all keys
+>   intact. In a [test with 100 kB values in batches of 50](test/results/acknowledgements.md),
+>   **9 of 3,100 acknowledged keys were missing** while the link was up.
 > - **Keep the former primary isolated.** A saved primary now checks its
 >   replica before starting. This cannot fence an existing process or an
 >   older installation. [Open the returning copy on container loopback](docs/recovery.md#bringing-back-the-old-primary)
 >   to review its keys. Rejoining saves a snapshot before replacing its data.
 
-> - **Valkey does not redirect clients.** The application has to know both
->   addresses, or connect through a load balancer that asks
->   [`valkeyduet serve`](docs/routing.md) which node is the primary. Routing is
->   not fencing: isolate the old primary before a promote all the same.
+> - **Redirect clients explicitly.** Configure both addresses in the app
+>   or let a load balancer query [`valkeyduet serve`](docs/routing.md).
+>   Direct connections may remain open after a routing change.
 >
-> If you need failover without a person, use three machines. The third one can be
-> small and hold no data: see [automatic failover with a witness](docs/witness.md),
-> which is optional and experimental.
+> The experimental [witness configuration](docs/witness.md) needs a third
+> host. Leave it disabled for this two-node recovery procedure.
 
 valkeyduet is one Python file (standard library only) that
 
@@ -84,7 +78,7 @@ valkeyduet is one Python file (standard library only) that
   Valkey version each node runs (`status`),
 - answers HTTP role checks, so that HAProxy, keepalived or another load
   balancer follows the primary (`serve`),
-- exchanges the roles without losing a write (`switch`),
+- checks the roles and replication link before a planned switchover (`switch`),
 - makes the replica the primary when the primary is gone, after telling you
   what that can cost (`promote`),
 - turns a returned old primary into a replica, after showing what only it has
@@ -109,8 +103,9 @@ detection and rejoining with a checked snapshot. Released under the
 
 ## Why not Sentinel, or Valkey Cluster?
 
-This section is general knowledge about those designs. Nothing in it was
-measured for this project: no Sentinel and no cluster was set up or tested.
+We tested whether one of two Sentinels could authorize a failover.
+The write-loss experiments ran separately without Sentinel. We did not
+deploy a Valkey Cluster.
 
 - **Sentinel** separates detection from authorization. The
   [configured quorum](https://valkey.io/topics/sentinel/) sets how many
@@ -123,8 +118,7 @@ measured for this project: no Sentinel and no cluster was set up or tested.
 - **Two primaries that replicate to each other** do not exist in open-source
   Valkey.
 
-valkeyduet takes what is left: plain replication, and a person who decides.
-The price is the box above.
+In this pair, Valkey replicates the data and an operator approves promotion.
 
 [What happens if one of two Sentinels stops?](test/results/acknowledgements.md#can-one-sentinel-authorize-a-failover)
 We kept A and B running and checked `SENTINEL CKQUORUM`. With one
@@ -315,7 +309,7 @@ There are three ways, and they differ in what they can lose.
 
 | Situation | Command | Loses writes? |
 |---|---|---|
-| Both nodes up, the other one should be primary (maintenance, reboot) | `switch`, on either node | No (t02) |
+| Both nodes up, the other one should be primary (maintenance, reboot) | `switch`, on either node | None observed in t02 |
 | The primary is gone | [Manual recovery](docs/recovery.md) on the replica | Whatever the replica had not received (t03) |
 | A former primary returns after promotion | [`up --for-rejoin`](docs/recovery.md#bringing-back-the-old-primary), review differences, then `rejoin --yes` | Keys only on the old primary are saved in a snapshot before replacement |
 
