@@ -681,6 +681,15 @@ probe in t15 is newer and has [its own run](../test/results/lost-probe-arm64-doc
   the version before this change, the same scenario had 48805 acknowledged and
   35206 in the snapshot.
 
+### t18 The only remaining primary restarts
+
+The replica's server is removed and the primary restarts, once with the
+append-only file and once with snapshots only. The primary stays down until
+`up --alone` with an isolation record, and again after the next stop. The same
+is repeated on a promoted node. There the old primary also tries `--alone` and
+is refused, because the new one answers. A new empty replica and `rejoin` end
+the two parts. No numbers of this scenario are used here.
+
 ### The load balancer examples (`test/routing.sh`)
 
 This script runs the files in `examples/routing/` and prints every address,

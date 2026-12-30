@@ -182,6 +182,124 @@ class Startup(unittest.TestCase):
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertTrue(self.record.read_text().startswith("valkey-server\n"))
 
+    def test_the_only_remaining_primary_starts_alone_once(self):
+        gone = "Could not connect to Valkey at node-b:6379: "
+        mark = self.data / "valkeyduet.alone"
+        self.refused("alone", peer=gone + "Connection refused\n", rc=1)          # no permission was given
+        for reason in ("Connection refused", "Connection timed out", "No route to host", "Network is unreachable"):
+            self.assertEqual(self.invoke("INIT_SH", "", "0", "alone").stdout.strip(), "existing")
+            self.assertTrue(mark.exists())
+            p = self.invoke("START_SH", "alone", peer=gone + reason + "\n", rc=1)
+            self.assertEqual(p.returncode, 0, p.stderr)
+            self.assertTrue(self.record.read_text().startswith("valkey-server\n"))
+            self.record.unlink()
+            # The runtime starts the same container again.
+            self.refused("alone", peer=gone + reason + "\n", rc=1)
+        # A peer that came back is checked as usual then.
+        self.assertEqual(self.invoke("START_SH", "alone").returncode, 0)
+
+    def test_alone_needs_an_unreachable_peer(self):
+        gone = "Could not connect to Valkey at node-b:6379: "
+        for reply in (dict(peer=PEER), dict(peer=PEER.replace("role:slave", "role:master")),
+                      dict(peer="AUTH failed: WRONGPASS\n", rc=1), dict(peer="", rc=124), dict(peer="", rc=1),
+                      dict(peer=gone + "Name or service not known\n", rc=1),
+                      dict(peer=gone.replace("node-b", "node-c") + "Connection refused\n", rc=1)):
+            with self.subTest(reply=reply):
+                self.invoke("INIT_SH", "", "0", "alone")
+                self.refused("alone", **reply)
+                self.assertFalse((self.data / "valkeyduet.alone").exists())
+
+    def test_alone_keeps_the_checks_of_storage_and_role(self):
+        down = {"peer": "Could not connect to Valkey at node-b:6379: Connection refused\n", "rc": 1}
+        bad = self.manifest.parent / "bad-tail"
+        bad.write_text("preserve")
+        self.invoke("INIT_SH", "", "0", "alone")
+        self.refused("alone", **down)
+        bad.unlink()
+        self.settings("rdb")
+        (self.data / "dump.rdb").write_text("stand-in")
+        checker = self.root / "valkey-check-rdb"
+        for code, works in ((1, False), (0, True)):
+            checker.write_text("#!/bin/sh\nexit %d\n" % code)
+            checker.chmod(0o700)
+            self.invoke("INIT_SH", "", "0", "alone")
+            self.assertEqual(self.invoke("START_SH", "alone", **down).returncode == 0, works)
+        self.record.unlink()
+        self.settings("none")
+        self.invoke("INIT_SH", "", "0", "alone")
+        self.refused("alone", **down)
+        self.settings()
+        for saved in (HEADER + "\nreplicaof node-b 6379\n", "# valkeyduet: first primary\n\n"):
+            self.file.write_text(saved)
+            self.invoke("INIT_SH", "", "0", "alone")
+            self.refused("alone", **down)
+
+    def test_a_permission_that_was_not_used_ends_with_the_next_start(self):
+        down = {"peer": "Could not connect to Valkey at node-b:6379: Connection refused\n", "rc": 1}
+        mark = self.data / "valkeyduet.alone"
+        self.invoke("INIT_SH", "", "0", "alone")
+        self.refused(**down)                                    # a unit or another container
+        self.assertFalse(mark.exists())
+        self.invoke("INIT_SH", "", "0", "alone")
+        self.invoke("INIT_SH", "", "0", "normal")               # an `up` without --alone
+        self.assertFalse(mark.exists())
+        self.file.unlink()
+        self.assertEqual(self.invoke("INIT_SH", "", "0", "alone").returncode, 3)
+        self.assertFalse(mark.exists() or self.file.exists())
+
+    def test_alone_is_an_explicit_decision_of_the_operator(self):
+        def up(*more):
+            return subprocess.run([sys.executable, str(CLI), "up", "--announce", "node-a", "--peer", "node-b",
+                                   "--secret-file", str(self.conf / "secret"), "--dry-run", *more],
+                                  capture_output=True, text=True)
+        fence = ("--peer-fenced", "INC-1", "--accept-data-loss")
+        p = up("--role", "primary", "--alone", *fence)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertTrue(p.stdout.rstrip().endswith("start.sh alone"))
+        for wrong in (("--role", "primary", "--alone"), ("--role", "primary", "--alone", "--accept-data-loss"),
+                      ("--role", "primary", "--alone", "--peer-fenced", "yes", "--accept-data-loss"),
+                      ("--role", "replica", "--alone") + fence, ("--role", "primary") + fence,
+                      ("--role", "primary", "--alone", "--for-rejoin") + fence,
+                      ("--role", "primary", "--alone", "--witness") + fence):
+            with self.subTest(options=wrong):
+                p = up(*wrong)
+                self.assertEqual((p.returncode, p.stdout), (1, ""), p.stderr)
+
+    def test_a_failed_up_alone_leaves_no_permission(self):
+        """The runtime is a stand-in. It runs the real init.sh and fails to start the node."""
+        init = self.root / "init.sh"
+        init.write_text(tool["INIT_SH"].replace("/data", str(self.data)))
+        runtime = self.root / "docker"
+        runtime.write_text("""#!/bin/sh
+echo "$*" >> "%(root)s/calls"
+case "$*" in
+  "container inspect"*) [ -e "%(root)s/exists" ]; exit ;;
+  *init.sh*) for last; do :; done; exec sh "%(root)s/init.sh" "" 0 "$last" ;;
+  *start.sh*) [ ! -e "%(data)s/valkeyduet.alone" ] || touch "%(root)s/permitted"; echo "port is taken" >&2; exit 125 ;;
+esac
+""" % dict(root=self.root, data=self.data))
+        runtime.chmod(0o700)
+
+        def up():
+            return subprocess.run([sys.executable, str(CLI), "up", "--role", "primary", "--announce", "node-a",
+                                   "--peer", "node-b", "--conf", str(self.root / "node"), "--data", str(self.data),
+                                   "--secret-file", str(self.conf / "secret"), "--runtime", "docker", "--alone",
+                                   "--peer-fenced", "INC-1", "--accept-data-loss"], capture_output=True, text=True,
+                                  env=dict(os.environ, PATH=str(self.root) + ":" + os.environ["PATH"]))
+        p = up()
+        self.assertEqual(p.returncode, 1, p.stderr)
+        self.assertIn("port is taken", p.stderr)
+        self.assertTrue((self.root / "permitted").exists())
+        self.assertFalse((self.data / "valkeyduet.alone").exists())
+        # A container that is still there keeps its data untouched.
+        (self.root / "exists").touch()
+        (self.root / "calls").unlink()
+        p = up()
+        self.assertEqual(p.returncode, 1, p.stderr)
+        self.assertIn("valkeyduet down", p.stderr)
+        self.assertNotIn("init.sh", (self.root / "calls").read_text())
+        self.assertFalse((self.data / "valkeyduet.alone").exists())
+
     def test_primary_cannot_come_back_with_missing_durable_storage(self):
         self.manifest.unlink()
         self.refused()

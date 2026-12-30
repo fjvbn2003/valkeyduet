@@ -7,6 +7,14 @@ While the version is 0.x, any release may change commands, options or output.
 
 ## [Unreleased]
 
+- New option `up --role primary --alone --peer-fenced RECORD --accept-data-loss`
+  starts the only remaining primary once while its peer cannot be reached.
+  Before, no command could restart it after the other server was lost, not
+  even after an approved `promote`. All checks of the saved data stay, and a
+  peer that answers is refused. Run `down` first: the option is refused while
+  the container exists. See [restarting the only remaining
+  node](docs/recovery.md#restarting-the-only-remaining-node). New scenario `t18`.
+
 - Read the system monotonic clock in whole seconds for operator confirmation
   on Python 3.6, where `clock_gettime_ns` is unavailable. Refuse promotion
   if either clock cannot be read. The five-minute window and one-use

@@ -79,10 +79,17 @@ exec valkey-cli --user "$u" -h "$h" -p "$p" "$@"
 INIT_SH = r"""#!/bin/sh
 # Written by valkeyduet. Run once by `valkeyduet up` in a throwaway container: records the role
 # this node starts with. $1 is "" for a primary or "replicaof HOST PORT"; $2 is 1 to allow a
-# replica to start on a directory that already holds data.
+# replica to start on a directory that already holds data. $3 is alone to let a saved primary start
+# once without its peer.
 umask 077
 s=/data/valkeyduet.conf
 if [ -L "$s" ]; then echo "refusing a symlinked role file" >&2; exit 1; fi
+# A mark that an earlier `up` left behind is not a decision about this start.
+rm -f /data/valkeyduet.alone || exit 1
+if [ "$3" = alone ]; then
+  [ -f "$s" ] || { echo "--alone requires the data directory of a saved primary" >&2; exit 3; }
+  (set -C; : > /data/valkeyduet.alone) || exit 1
+fi
 if [ -f "$s" ]; then
   # Valkey would ignore other files, start empty, and write over them later.
   if [ "$3" = witness ] && [ ! -s /data/appendonlydir/appendonly.aof.manifest ]; then
@@ -111,6 +118,13 @@ refuse() {
   echo "valkeyduet: not starting. $1" >&2
   exit 78
 }
+# `up --alone` allows one start of its own container. Take the permission away before anything can
+# go wrong. Every later start of that container is a normal one.
+alone=no
+if [ -e /data/valkeyduet.alone ]; then
+  rm -f /data/valkeyduet.alone || refuse "Cannot remove /data/valkeyduet.alone."
+  [ "${1:-}" != alone ] || alone=yes
+fi
 [ -f "$s" ] && [ ! -L "$s" ] && [ -s "$s" ] || refuse "Missing or invalid role file. Check the original data volume."
 . "$d/duet.env"
 IFS= read -r first < "$s" || refuse "Cannot read the saved role."
@@ -131,9 +145,14 @@ r=$(awk -v h="$PEER_HOST" -v p="$PEER_PORT" '
 mode=${1:-normal}
 case "$mode" in
   normal) ;;
+  alone) mode=normal ;;
   rejoin) [ "$fresh" = no ] && [ -z "$r" ] || refuse "Use --for-rejoin only with a saved primary." ;;
   *) refuse "Unknown start mode." ;;
 esac
+if [ "$alone" = yes ]; then
+  [ "$fresh" = no ] && [ -z "$r" ] && [ "${WITNESS:-0}" != 1 ] ||
+    refuse "Use --alone only with a saved primary. A replica that lost its primary needs promote."
+fi
 
 # Under a witness every start is passive, whatever the saved role. The agent of
 # duetwitness decides after it has read the record on the witness.
@@ -180,8 +199,23 @@ if [ -z "$r" ] && [ "$mode" = normal ]; then
       *) refuse "Cannot verify the initial peer address. Inspect both nodes." ;;
     esac
     [ "$(printf '%s\n' "$reply" | wc -l)" -eq 1 ] || refuse "Unexpected response during bootstrap."
+  elif [ "$alone" = yes ]; then
+    # The same answers count as an outage as in promote. A failed login or an unknown name does not.
+    [ "$rc" = 1 ] || refuse "The peer answered. Inspect it and start without --alone."
+    said=$(printf '%s\n' "$reply" | tr -d '\r')
+    case "$said" in
+      "Could not connect to Valkey at $PEER_HOST:$PEER_PORT: "*) said=${said##*: } ;;
+      *) said= ;;
+    esac
+    case "$said" in
+      "Connection timed out"|"Connection refused"|"No route to host"|"Network is unreachable") ;;
+      *) refuse "Cannot confirm that the peer is unreachable. Check access to it first." ;;
+    esac
+    if [ "$PERSISTENCE" = rdb ]; then
+      valkey-check-rdb /data/dump.rdb >/dev/null 2>&1 || refuse "Snapshot validation failed."
+    fi
   else
-    [ "$rc" = 0 ] || refuse "Peer unavailable. Keep clients isolated and check both roles."
+    [ "$rc" = 0 ] || refuse "Peer unavailable. Keep clients isolated and check both roles. If the other server is gone, see docs/recovery.md, \"Restarting the only remaining node\"."
     # A primary restored from an older snapshot can roll the live replica
     # back. Require an intact RDB with the same replication ID and offset.
     history=
@@ -1952,7 +1986,7 @@ def init_cmd(args, conf):
         cmd += ["-v", m]
     return cmd + [args.image, CONF + "/init.sh", "replicaof %s %d" % (host, port) if args.role == "replica" else "",
                   "1" if args.replace_data else "0", "rejoin" if getattr(args, "for_rejoin", False) else
-                  "witness" if getattr(args, "witness", False) else "normal"]
+                  "alone" if getattr(args, "alone", False) else "witness" if getattr(args, "witness", False) else "normal"]
 
 
 def restart_policy(args):
@@ -1970,7 +2004,8 @@ def run_cmd(args, conf):
             cmd += ["-p", p]
     for m in mounts(args, conf):
         cmd += ["-v", m]
-    return cmd + [args.image, "sh", CONF + "/start.sh"] + (["rejoin"] if args.for_rejoin else [])
+    return cmd + [args.image, "sh", CONF + "/start.sh"] + (
+        ["rejoin"] if args.for_rejoin else ["alone"] if getattr(args, "alone", False) else [])
 
 
 def init_state(args, conf):
@@ -1983,6 +2018,8 @@ def init_state(args, conf):
         die("--witness needs the append-only file, and this directory has data without a complete one. Valkey would start "
             "empty. It was not started, and the data is as before. Convert the pair to the append-only file first, see "
             "docs/witness.md. To go back, repeat `up` with --without-witness.", 1)
+    if p.returncode == 3 and getattr(args, "alone", False):
+        die("--alone restarts a saved primary, and this data directory has no saved role", 1)
     if p.returncode != 0 or word not in ("new", "existing"):
         die("could not prepare the data directory: %s" % why(p))
     return word
@@ -2040,6 +2077,15 @@ def report_start(args, t0, state):
 def cmd_up(args):
     if args.for_rejoin and (args.role != "primary" or args.replace_data):
         die("--for-rejoin requires the returning primary's original data and --role primary", 1)
+    if args.alone:
+        if args.role != "primary" or args.for_rejoin or args.replace_data or args.witness:
+            die("--alone is for the only remaining primary. It takes --role primary, and not --for-rejoin, "
+                "--replace-data or --witness", 1)
+        if not args.accept_data_loss or not valid_fence(args.peer_fenced):
+            die("--alone cannot see whether the other node has newer writes. Isolate that server first, then supply "
+                "--peer-fenced RECORD --accept-data-loss with your incident or change ID.", 1)
+    elif args.accept_data_loss or args.peer_fenced is not None:
+        die("--peer-fenced and --accept-data-loss belong to --alone", 1)
     if args.for_rejoin:
         for network in args.network or []:
             name = network.split(",")[0].split(":")[0]
@@ -2053,10 +2099,18 @@ def cmd_up(args):
     if args.persistence == "none":
         say("NOTE: --persistence none. A primary that restarts comes back empty and its replica copies that, so the")
         say("      container uses --restart no. After a failure, fence the old primary and review `promote --plan`.")
+    # An existing container could use the permission at some later restart.
+    if args.alone and subprocess.run([args.runtime, "container", "inspect", args.name], stdout=subprocess.DEVNULL,
+                                     stderr=subprocess.DEVNULL).returncode == 0:
+        die("container %s exists. Run `valkeyduet down` first, then repeat this command. Nothing was changed"
+            % args.name, 1)
     t0 = time.monotonic()
     state = init_state(args, conf)
     p = subprocess.run(run_cmd(args, conf), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if p.returncode != 0:
+        if args.alone:      # take the unused permission back
+            args.alone = False
+            subprocess.run(init_cmd(args, conf), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         die("could not start the container: %s%s" % (p.stderr.decode().strip(), "\n  (`valkeyduet down` removes an old "
             "container and keeps its data)" if "already in use" in p.stderr.decode() else ""), 1)
     wait_ready(args, args.start_timeout)
@@ -2067,7 +2121,12 @@ def cmd_up(args):
     if args.for_rejoin:
         say("Rejoin only. Local connections inside the container, no published ports. Review `valkeyduet rejoin`.")
         return 0
-    return report_start(args, t0, state)
+    result = report_start(args, t0, state)
+    if args.alone:
+        say("Started without the peer, which was reported isolated under %s. The next start needs a new decision."
+            % args.peer_fenced)
+        say("Keep the other server isolated until `valkeyduet rejoin` or an empty replica there. It can hold newer writes.")
+    return result
 
 
 def stop_container(runtime, name, grace, remove=True):
@@ -2382,6 +2441,13 @@ def main():
     start_opts(p)
     p.add_argument("--for-rejoin", action="store_true",
                    help="open a returning primary for local inspection and rejoin only, with no published ports")
+    p.add_argument("--alone", action="store_true",
+                   help="start the only remaining primary once while its peer is unreachable. Needs --peer-fenced and "
+                        "--accept-data-loss. See docs/recovery.md")
+    p.add_argument("--peer-fenced", metavar="RECORD",
+                   help="with --alone: attest that the other server is isolated, giving the incident or change ID")
+    p.add_argument("--accept-data-loss", action="store_true",
+                   help="with --alone: writes that only the other node has are given up")
     p.set_defaults(fn=cmd_up)
 
     p = sub.add_parser("quadlet", help="write a Podman Quadlet unit for this node")

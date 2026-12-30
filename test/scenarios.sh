@@ -5,7 +5,7 @@
 set -u
 cd "$(dirname "$0")/.." || exit 2
 # Check the whole selection before creating a sandbox or contacting the runtime.
-scenarios=(t01 t02 t03 t04 t05 t06 t07 t08 t09 t10 t11 t12 t13 t14 t15 t16 t17)
+scenarios=(t01 t02 t03 t04 t05 t06 t07 t08 t09 t10 t11 t12 t13 t14 t15 t16 t17 t18)
 [ "$#" -gt 0 ] || set -- "${scenarios[@]}"
 for requested in "$@"; do
   found=0
@@ -731,6 +731,51 @@ t17() { echo "== t17 rejoin of an old primary that an application still writes t
   [ -n "$last" ] && [ "$last" = "$kept" ] && ok "every acknowledged write is in the snapshot" || bad "$last acknowledged, $kept in the snapshot"
   [ "$(q a config get min-replicas-to-write | tail -1)" = 0 ] && [ "$(inf a paused_reason)" = none ] && ok "the hold on writes is released" || bad "still paused: $(inf a paused_reason)"
   check "verify says IDENTICAL" Va verify --wait 30
+}
+
+t18() { echo "== t18 the only remaining primary restarts while the other server is gone"
+  local out rc mode
+  local fence="--peer-fenced TEST-18 --accept-data-loss"
+  for mode in aof rdb; do
+    echo "  -- the replica's server is lost (--persistence $mode)"
+    fresh --persistence $mode || return
+    fill a 1000 base:; same_offset 10
+    $CT rm -f "$RIG-b" >/dev/null; $CT volume rm "$RIG-b-data" >/dev/null
+    $CT stop -t 20 "$RIG-a" >/dev/null; $CT start "$RIG-a" >/dev/null
+    refused_start && ok "the primary does not start by itself without its peer" || bad "unattended start"
+    Va down >/dev/null
+    out=$(node_up a primary --alone 2>&1); rc=$?
+    [ $rc = 1 ] && echo "$out" | grep -q -- '--peer-fenced RECORD' && ok "up --alone asks for the isolation record" || bad "up --alone without a record (rc=$rc): $out"
+    # shellcheck disable=SC2086
+    out=$(node_up a primary --alone $fence 2>&1); rc=$?; echo "$out" | sed 's/^/  | /'
+    [ $rc = 0 ] && [ "$(q a dbsize)" = 1000 ] && [ "$(q a set after 1)" = OK ] && ok "up --alone serves all 1000 keys and accepts a write" || bad "up --alone (rc=$rc): $($CT logs --tail 3 "$RIG-a" 2>&1)"
+    $CT stop -t 20 "$RIG-a" >/dev/null; $CT start "$RIG-a" >/dev/null
+    refused_start && ok "the permission was for one start" || bad "a second start without a decision"
+  done
+  Va down >/dev/null
+  # shellcheck disable=SC2086
+  node_up a primary --alone $fence >/dev/null 2>&1 && node_up b replica >/dev/null 2>&1 && wait_healthy && [ "$(q b dbsize)" = 1001 ] \
+    && ok "a new empty replica copies all 1001 keys" || bad "new replica"
+  # shellcheck disable=SC2015
+  $CT restart -t 20 "$RIG-a" >/dev/null; $P until a 30 PONG ping >/dev/null && wait_healthy && ok "with a replica the same container restarts as usual" || bad "restart with a replica"
+
+  echo "  -- the promoted node restarts before the old primary is back"
+  fresh || return
+  fill a 1000 base:; same_offset 10
+  $CT kill -s KILL "$RIG-a" >/dev/null; sleep 1
+  promote_disconnected || return
+  fill b 30 new:
+  Vb down >/dev/null
+  # shellcheck disable=SC2086
+  out=$(node_up b primary --alone $fence 2>&1); rc=$?
+  [ $rc = 0 ] && [ "$(q b dbsize)" = 1030 ] && ok "the promoted node restarts alone with its 1030 keys" || bad "promoted node (rc=$rc): $out"
+  Va down >/dev/null
+  # shellcheck disable=SC2086
+  out=$(node_up a primary --alone $fence 2>&1); rc=$?
+  [ $rc = 1 ] && $CT logs "$RIG-a" 2>&1 | grep -q "The peer answered" && ok "the old primary cannot use --alone while the new one answers" || bad "two primaries (rc=$rc): $out"
+  open_returning_primary || return
+  Va rejoin --yes --no-diff >/dev/null; rc=$?
+  [ $rc = 0 ] && check "verify says IDENTICAL after the rejoin" Va verify --wait 30 || bad "rejoin (rc=$rc)"
 }
 
 echo "valkeyduet scenarios: $($CT --version), image $IMG, $(date -u +%FT%TZ)"

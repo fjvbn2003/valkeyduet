@@ -120,6 +120,44 @@ owner-only configuration directory (0700) and private saved passwords
 configuration lines with credentials. An unmarked data directory that
 already contains a snapshot or AOF cannot initialize a new primary.
 
+## Restarting the only remaining node
+
+A saved primary does not start unless its replica answers, because the other
+node may have been promoted and may hold newer writes. If the other server is
+gone, a reboot or an image update therefore leaves the remaining primary down.
+Its log says `Peer unavailable`. This also applies after `promote`.
+
+There are two ways to start it.
+
+- Start a new replica first, on another machine with an empty volume, at the
+  address in this node's `--peer`. Then start this node as usual.
+- Start this node alone. Isolate the other server first and make sure that it
+  cannot restart. Then repeat the original command with three more options.
+  `RECORD` is your incident or change ID.
+
+```sh
+bin/valkeyduet down
+bin/valkeyduet up --role primary --announce server-1 --peer server-2 \
+  --secret-file duet.secret --data /srv/valkeyduet \
+  --alone --peer-fenced RECORD --accept-data-loss
+```
+
+`--alone` skips only the question to the peer. A missing or damaged append-only
+file or snapshot is still refused, and so is `--persistence none`. If the peer
+answers in any role, refuses the login or has a name that does not resolve, the
+node does not start.
+
+The permission is for one start. The command is refused while the container
+exists, and a failed command leaves no permission behind. After the next stop
+the node refuses again until the peer is back or you repeat the command. A
+primary that was started with `--require-replica` still refuses writes. Use
+`promote --plan --solo` for that.
+
+The tool cannot tell which writes only the other node has. If its data turns
+up later, open it with `--for-rejoin` as described below and compare. An empty
+machine joins with `up --role replica`. For Quadlet, stop the unit and use `up`
+until the second node is back.
+
 ## Bringing back the old primary
 
 Keep applications fenced. Stop its systemd unit first if one exists.

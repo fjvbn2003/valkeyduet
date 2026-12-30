@@ -273,7 +273,7 @@ default `valkeyduet`). Only `switch` changes anything on the other node.
 | Command | What it does |
 |---|---|
 | `secret` | Prints a random secret for `--secret-file`. |
-| `up --role primary\|replica --peer HOST[:PORT] --secret-file F` | Starts this node's container. `--dry-run` prints the `podman run` or `docker run` lines. |
+| `up --role primary\|replica --peer HOST[:PORT] --secret-file F` | Starts this node's container. `--dry-run` prints the `podman run` or `docker run` lines. `--alone` starts the [only remaining primary](docs/recovery.md#restarting-the-only-remaining-node). |
 | `quadlet ...` | Writes the same container as a Podman Quadlet unit. |
 | `down` | Stops and removes the container. Data and config stay. |
 | `check [--json] [--max-lag-bytes N]` | Read-only replication checks. Also accepts `--prometheus`. |
@@ -311,6 +311,7 @@ There are three ways, and they differ in what they can lose.
 |---|---|---|
 | Both nodes up, the other one should be primary (maintenance, reboot) | `switch`, on either node | None observed in t02 |
 | The primary is gone | [Manual recovery](docs/recovery.md) on the replica | Whatever the replica had not received (t03) |
+| The only remaining primary has to restart | [`up --alone`](docs/recovery.md#restarting-the-only-remaining-node) with an isolation record, or an empty replica on another machine first | Writes that only the lost node has are given up |
 | A former primary returns after promotion | [`up --for-rejoin`](docs/recovery.md#bringing-back-the-old-primary), review differences, then `rejoin --yes` | Keys only on the old primary are saved in a snapshot before replacement |
 
 ### switch
