@@ -21,6 +21,7 @@ import re
 import statistics
 import subprocess
 import sys
+import threading
 import time
 import uuid
 
@@ -104,7 +105,14 @@ def cmd_until(a):
     while True:
         try:
             s = s or S(a.node)
-            if s.ask(" ".join(a.cmd)) == a.expect:
+            # `docker exec` right after a restart was once seen to never answer. Then start another client.
+            silent = threading.Timer(10, s.p.kill)
+            silent.start()
+            try:
+                got = s.ask(" ".join(a.cmd))
+            finally:
+                silent.cancel()
+            if got == a.expect:
                 print(int((time.monotonic() - t0) * 1000))
                 return 0
         except (EOFError, OSError):

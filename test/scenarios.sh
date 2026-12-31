@@ -791,11 +791,12 @@ save_rdb() {
 on_volume() { $CT run --rm --network none --name "$RIG-look" --entrypoint sh -v "$RIG-a-data:/data" "$IMG" -c "$1"; }
 data_files() { on_volume 'ls -A /data' | tr '\n' ' '; }
 # restore_refused TEXT PATTERN FILE [options]: --restore has to fail with this message and leave the volume empty
+# `podman inspect NAME` also finds a volume whose name only starts with NAME, so ask for a container.
 restore_refused() {
   local text=$1 pattern=$2 file=$3 out rc
   shift 3
   out=$(node_up a primary --restore "$file" "$@" 2>&1); rc=$?
-  if [ $rc = 1 ] && echo "$out" | grep -q -- "$pattern" && [ -z "$(data_files)" ] && ! $CT inspect "$RIG-a" >/dev/null 2>&1; then
+  if [ $rc = 1 ] && echo "$out" | grep -q -- "$pattern" && [ -z "$(data_files)" ] && ! $CT container inspect "$RIG-a" >/dev/null 2>&1; then
     ok "refused, the volume is empty and no node runs: $text"; echo "$out" | tail -n 1 | sed 's/^/  | /'
   else bad "$text (rc=$rc, files: $(data_files)): $out"; fi
 }
