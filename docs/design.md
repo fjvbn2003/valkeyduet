@@ -263,7 +263,34 @@ cut with no write on the old primary; link cut with 20 writes on it) the
 rejoin was a full resync. The snapshot loaded in a scratch server and
 contained the discarded keys. Nothing merges the snapshot back; that is a
 decision about your data. To look inside, load the file in a scratch server,
-as the scenario does.
+as the scenario does. If both copies are lost, `up --restore` makes a new
+primary from it.
+
+## up --restore
+
+The steps for operators are in [recovery.md](recovery.md#both-copies-are-lost).
+All of them run in one throwaway container, before the node exists:
+
+1. The directory has to be empty and the peer unreachable. The start script asks
+   the peer again.
+2. The file arrives on standard input. No mount, owner or mode of the original is
+   involved. Its size and `valkey-check-rdb` are checked.
+3. A temporary Valkey with the settings of the node, but without a TCP port, loads
+   it. `valkey-check-rdb` 9.2.2 accepts a file with a version that the server then
+   refuses, so only this step shows what can be loaded.
+4. With the append-only file, that server writes one (`CONFIG SET appendonly yes`),
+   because Valkey ignores `dump.rdb` when it is on.
+5. The files are written to disk, and the directory is checked again. A node that
+   was started on it in the meantime is left alone.
+6. The files are moved into place and the role file is written last. Until then
+   `up` refuses the unfinished copy. After Ctrl+C the directory is empty.
+
+The start script also refuses a restored directory with another `--persistence`
+than the one it was restored with. Valkey would start empty.
+
+After the start, `rdb_last_load_keys_loaded` of the running server is compared with
+the count of the temporary one. Clients do not change this value. Keys that expired
+between the two counts are allowed for.
 
 ## serve
 

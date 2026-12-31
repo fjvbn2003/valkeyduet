@@ -15,6 +15,18 @@ While the version is 0.x, any release may change commands, options or output.
   the container exists. See [restarting the only remaining
   node](docs/recovery.md#restarting-the-only-remaining-node). New scenario `t18`.
 
+- New option `up --role primary --restore FILE` loads an RDB backup into the empty
+  data directory of a new primary. The snapshot that `rejoin` keeps works too.
+  Before, no command could load a backup. A `dump.rdb` put in place by hand was
+  ignored with the append-only file, and `up` reported 0 keys with exit 0. A
+  damaged file, a newer RDB version, a directory with other files and a peer that
+  answers are refused. The reported number of keys is read from the running server.
+  See [both copies are lost](docs/recovery.md#both-copies-are-lost). New scenario
+  `t19`.
+
+- When Docker cannot start a helper container, the message now shows the reason
+  instead of the line `Run 'docker run --help' for more information`.
+
 - Read the system monotonic clock in whole seconds for operator confirmation
   on Python 3.6, where `clock_gettime_ns` is unavailable. Refuse promotion
   if either clock cannot be read. The five-minute window and one-use

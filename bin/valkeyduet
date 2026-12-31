@@ -99,13 +99,106 @@ if [ -f "$s" ]; then
   exit 0
 fi
 if [ "$3" = rejoin ]; then echo "rejoin requires the existing node's data directory" >&2; exit 3; fi
-if [ -e /data/dump.rdb ] || [ -e /data/appendonlydir ] || [ -e /data/appendonly.aof ]; then
+if [ -e /data/dump.rdb ] || [ -e /data/appendonlydir ] || [ -e /data/appendonly.aof ] || [ -e /data/valkeyduet-restore ]; then
   if [ -z "$1" ] || [ "$2" != 1 ]; then echo hasdata; exit 3; fi
 fi
 header='# valkeyduet: the role of this node. Valkey rewrites this file on switch, promote and rejoin.'
 if [ -z "$1" ]; then header='# valkeyduet: first primary'; fi
 # Refuse a competing initializer. Do not truncate a role file created after the checks.
 (set -C; printf '%s\n%s\n' "$header" "$1" > "$s") && echo new
+"""
+
+RESTORE_SH = r"""#!/bin/sh
+# Written by valkeyduet. Run once by `valkeyduet up --restore` in a throwaway container. Loads the RDB
+# file on standard input into an empty data directory. $1 is its size in bytes. The role file is
+# written last, so `up` refuses the directory of an interrupted run and --restore can use it again.
+umask 077
+d=/etc/valkeyduet
+w=/data/valkeyduet-restore
+manifest=$w/appendonlydir/appendonly.aof.manifest
+sock=/tmp/valkeyduet-restore.sock
+log=/tmp/valkeyduet-restore.log
+pid=
+fail() { echo "$1" >&2; exit 1; }
+clean() {
+  [ -z "$pid" ] || { kill -KILL "$pid"; wait "$pid"; } 2>/dev/null
+  rm -rf "$w"
+}
+ask() { valkey-cli --user default -s "$sock" --raw "$@" 2>/dev/null </dev/null | tr -d '\r'; }
+field() { printf '%s\n' "$text" | sed -n "s/^$1://p" | head -n 1; }
+alive() {
+  kill -0 "$pid" 2>/dev/null && return
+  # Take only warnings from the log. A rejected configuration line can contain a password.
+  fail "Valkey stopped while loading the file. $(sed -n 's/^[0-9]*:[A-Z] .* # //p' "$log" | tail -n 2 | tr '\n' ' ')"
+}
+
+[ ! -e /data/valkeyduet.conf ] || { echo hasrole; exit 3; }
+for f in /data/* /data/.[!.]* /data/..?*; do
+  [ -e "$f" ] || [ -L "$f" ] || continue
+  case "$f" in /data/lost+found|"$w") ;; *) echo notempty; exit 3 ;; esac
+done
+[ ! -L "$w" ] || fail "refusing a symlink at $w"
+. "$d/duet.env"
+# start.sh asks the same question again. Ask before anything is written.
+reply=$(timeout 5 sh "$d/cli.sh" peer -e -t 2 --raw INFO 2>&1 </dev/null)
+rc=$?
+case "$rc:$reply" in
+  "1:Could not connect to Valkey at $PEER_HOST:$PEER_PORT: "*) ;;
+  *) fail "the other node answers, or it cannot be checked. Inspect it first. The data directory was not changed" ;;
+esac
+
+trap clean EXIT
+trap 'exit 130' HUP INT TERM
+rm -rf "$w"       # an unfinished copy from an earlier --restore
+mkdir "$w" && cat > "$w/dump.rdb" || fail "cannot write to the data directory. Check its free space"
+[ "$(wc -c < "$w/dump.rdb")" -eq "$1" ] || fail "the size of the file changed while it was copied"
+report=$(valkey-check-rdb "$w/dump.rdb" 2>&1) ||
+  fail "the file is damaged or not an RDB file. $(printf '%s\n' "$report" | sed -n '/ERROR DETECTED/{n;p;}' | head -n 1)"
+
+# valkey-check-rdb accepts a version that this server cannot load. Only a server shows what comes back.
+# It has the site settings, but no TCP port, and it removes no key for lack of memory.
+{ cat "$d/node.conf"; printf '\n%s\n' "dir $w" 'port 0' 'bind 127.0.0.1' "unixsocket $sock" 'unixsocketperm 700' \
+  'appendonly no' 'save ""' 'maxmemory 0' 'aof-use-rdb-preamble yes' 'logfile ""'; } |
+  (cd /data && exec docker-entrypoint.sh valkey-server -) > "$log" 2>&1 &
+pid=$!
+VALKEYCLI_AUTH=$(cat "$d/admin.pw") || exit 1
+REDISCLI_AUTH=$VALKEYCLI_AUTH
+export VALKEYCLI_AUTH REDISCLI_AUTH
+while text=$(ask INFO); [ "$(field loading)" != 0 ]; do alive; sleep 0.2; done
+loaded=$(field rdb_last_load_keys_loaded)
+expired=$(field rdb_last_load_keys_expired)
+case "$loaded:$expired" in :*|*:|*[!0-9:]*) fail "cannot read how many keys were loaded" ;; esac
+[ "$loaded" -gt 0 ] || fail "the file holds no key that is still valid, and $expired expired. For an empty node omit --restore"
+# A hash disappears with its last field. Valkey does not count that as an expired key.
+fields=$(printf '%s\n' "$text" | sed -n 's/^db[0-9]*:.*keys_with_volatile_items=\([0-9]*\).*/\1/p' | awk '{ n += $1 } END { print n + 0 }')
+gone=0
+from=dump.rdb
+if [ "$PERSISTENCE" = aof ]; then
+  # With the append-only file on, Valkey ignores dump.rdb. Have it write one from the loaded keys.
+  from=appendonlydir
+  [ "$(ask CONFIG SET appendonly yes)" = OK ] || fail "Valkey refused to create an append-only file"
+  while
+    text=$(ask INFO)
+    [ "$(field aof_rewrite_in_progress)$(field aof_rewrite_scheduled)" != 00 ] || ! grep -q ' type b' "$manifest" 2>/dev/null
+  do
+    alive
+    [ "$(field aof_last_bgrewrite_status)" != err ] || fail "Valkey could not write the append-only file. Check the free space"
+    sleep 0.2
+  done
+  gone=$(field expired_keys)
+fi
+ask SHUTDOWN NOSAVE >/dev/null
+wait "$pid" || fail "the temporary server did not stop cleanly"
+pid=
+[ "$from" = dump.rdb ] || rm -f "$w/dump.rdb"
+sync              # it can take long, so it comes before the two steps that belong together
+trap '' HUP INT TERM
+# An `up` without --restore can have made a node here before $w existed.
+[ ! -e /data/valkeyduet.conf ] && [ ! -e "/data/$from" ] || fail "another command used the data directory in the meantime. Its files were not changed"
+mv "$w/$from" "/data/$from" || fail "could not move the data into place. Use another empty data directory"
+(set -C; printf '%s\n\n' '# valkeyduet: first primary' > /data/valkeyduet.conf) ||
+  fail "could not write the role file. Use another empty data directory"
+echo "restored $loaded $expired $gone $fields"
 """
 
 START_SH = r"""#!/bin/sh
@@ -199,6 +292,14 @@ if [ -z "$r" ] && [ "$mode" = normal ]; then
       *) refuse "Cannot verify the initial peer address. Inspect both nodes." ;;
     esac
     [ "$(printf '%s\n' "$reply" | wc -l)" -eq 1 ] || refuse "Unexpected response during bootstrap."
+    # Only `up --restore` leaves data here. Valkey would start empty with the other kind of file.
+    if [ -e /data/dump.rdb ] || [ -e /data/appendonlydir ]; then
+      case "$PERSISTENCE" in
+        aof) [ -s /data/appendonlydir/appendonly.aof.manifest ] ;;
+        rdb) [ -s /data/dump.rdb ] ;;
+        *) false ;;
+      esac || refuse "The data were restored with another --persistence. Repeat up with that value."
+    fi
   elif [ "$alone" = yes ]; then
     # The same answers count as an outage as in promote. A failed login or an unknown name does not.
     [ "$rc" = 1 ] || refuse "The peer answered. Inspect it and start without --alone."
@@ -527,7 +628,7 @@ def talk(args, where, cmds, timeout=15):
 def why(p):
     """The most useful line of a failed container command."""
     lines = [ln.strip() for ln in (p.stderr.decode("utf-8", "replace") + p.stdout.decode("utf-8", "replace")).splitlines()
-             if ln.strip()]
+             if ln.strip() and not re.match(r"(Run|See) '.* --help'", ln.strip())]        # Docker adds it after the reason
     return (lines[-1] if lines else "exit %d" % p.returncode)[:300]
 
 
@@ -1964,7 +2065,8 @@ def ensure_conf(args):
         env += "WITNESS=1\n"
     write_private(os.path.join(d, "duet.env"), env + "PERSISTENCE=%s\n" % args.persistence)
     write_private(os.path.join(d, "node.conf"), node_conf(args, admin, secret, extra))
-    for name, text in (("cli.sh", CLI_SH), ("init.sh", INIT_SH), ("start.sh", START_SH)):
+    scripts = [("cli.sh", CLI_SH), ("init.sh", INIT_SH), ("start.sh", START_SH)]
+    for name, text in scripts + ([("restore.sh", RESTORE_SH)] if getattr(args, "restore", None) else []):
         write_private(os.path.join(d, name), text)
     return d
 
@@ -2013,7 +2115,8 @@ def init_state(args, conf):
     word = p.stdout.decode().strip()
     if word == "hasdata":
         die("unmarked Valkey data. Preserve the directory and investigate. A new primary needs empty storage. "
-            "Only a new replica can discard these data with --replace-data.", 1)
+            "Only a new replica can discard these data with --replace-data. To load an RDB backup, or after an "
+            "interrupted --restore, use --restore FILE with an empty directory.", 1)
     if word == "noaof":
         die("--witness needs the append-only file, and this directory has data without a complete one. Valkey would start "
             "empty. It was not started, and the data is as before. Convert the pair to the append-only file first, see "
@@ -2023,6 +2126,72 @@ def init_state(args, conf):
     if p.returncode != 0 or word not in ("new", "existing"):
         die("could not prepare the data directory: %s" % why(p))
     return word
+
+
+def open_backup(path):
+    """Open the file for --restore. Returns it with its size."""
+    try:
+        fd = os.open(os.path.expanduser(path), os.O_RDONLY | os.O_NONBLOCK)     # do not wait for a pipe
+    except OSError as e:
+        die("cannot read %s: %s" % (path, e.strerror), 1)
+    info = os.fstat(fd)
+    if not stat.S_ISREG(info.st_mode) or not info.st_size:
+        die("%s is empty or not a regular file. --restore needs an RDB file" % path, 1)
+    os.set_blocking(fd, True)       # the container client inherits it
+    return os.fdopen(fd, "rb"), info.st_size
+
+
+def restore_cmd(args, conf, size):
+    # The container has the networks of the node, to ask the peer. Its name keeps two restores apart.
+    cmd = [args.runtime, "run", "--rm", "-i", "--name", args.name + "-restore", "--entrypoint", "sh"]
+    for n in args.network or []:
+        cmd += ["--network", n]
+    for m in mounts(args, conf):
+        cmd += ["-v", m]
+    return cmd + [args.image, CONF + "/restore.sh", str(size)]
+
+
+def restore_data(args, conf, backup_file, size):
+    """Load an RDB file into an empty data directory. Returns the lowest and highest number of keys that the
+    node may read from disk at its first start, and how many keys the file has."""
+    say("loading %s (%d bytes) in a temporary server" % (args.restore, size))
+    p = subprocess.run(restore_cmd(args, conf, size), stdin=backup_file, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    word = p.stdout.decode("utf-8", "replace").strip()
+    if word == "hasrole":
+        die("--restore needs an empty data directory, and this one belongs to a node. It was not changed. If an earlier "
+            "--restore loaded the file and only the start failed, repeat the command without --restore.", 1)
+    if word == "notempty":
+        die("--restore needs an empty data directory. This one has other files and was not changed. Use another one.", 1)
+    m = re.fullmatch(r"restored (\d+) (\d+) (\d+) (\d+)", word)
+    if p.returncode or not m:
+        if ('%s-restore" is already in use' % args.name).encode() in p.stderr:       # not a port or an address
+            die("container %s-restore exists, so an earlier --restore may still run. Wait for it, or remove that container "
+                "and repeat the command" % args.name, 1)
+        die("--restore stopped, and the node was not started: %s" % why(p), 1)
+    loaded, expired, gone, fields = (int(n) for n in m.groups())
+    say("loaded %d keys. If the start fails now, repeat the command without --restore" % loaded)
+    # An RDB file is read again as it is. The append-only file lacks what expired before it was written.
+    high = loaded if args.persistence == "aof" else loaded + expired
+    return high - gone - fields, high, loaded + expired
+
+
+def report_restore(args, expected):
+    """Compare with what the running server read from disk. Later writes of clients do not change that number."""
+    low, high, total = expected
+    info = dict(ln.split(":", 1) for ln in ask(args, "local", "INFO", "persistence").splitlines() if ":" in ln)
+    try:
+        keys, expired = int(info["rdb_last_load_keys_loaded"]), int(info["rdb_last_load_keys_expired"])
+    except (KeyError, ValueError):
+        die("the node is up, but it does not say how many keys it loaded. Compare the data before you use it", 1)
+    if not low <= keys + expired <= high:
+        die("the node is up, but it loaded %d keys and the backup has %d. Keep clients away and inspect the data"
+            % (keys, total), 1)
+    say("restored %d keys from %s%s" % (keys, args.restore, ", without %d that had expired" % (total - keys)
+                                        if total > keys else ""))
+    now = facts(args, "local")["keys"]
+    if now < keys:
+        say("%d keys are left now. Valkey removes keys that expire, and others when it reaches maxmemory." % now)
+    say("Writes made after this backup are missing. The other node must join with an empty data directory.")
 
 
 def wait_ready(args, seconds):
@@ -2054,7 +2223,8 @@ def report_start(args, t0, state):
         say("      --role counts on the first start only; later the role changes with switch, promote and rejoin.")
     if me["role"] == "primary":
         say("node up as primary in %.0f ms (%s, %d keys)"
-            % ((time.monotonic() - t0) * 1000, "new data directory" if state == "new" else "existing data", me["keys"]))
+            % ((time.monotonic() - t0) * 1000,
+               {"new": "new data directory", "restored": "restored data"}.get(state, "existing data"), me["keys"]))
         args.connect_timeout = 1
         peer, _ = try_facts(args, "peer", timeout=5)
         if peer and peer["role"] == "primary":
@@ -2086,6 +2256,12 @@ def cmd_up(args):
                 "--peer-fenced RECORD --accept-data-loss with your incident or change ID.", 1)
     elif args.accept_data_loss or args.peer_fenced is not None:
         die("--peer-fenced and --accept-data-loss belong to --alone", 1)
+    if args.restore is not None:
+        if (args.role != "primary" or args.for_rejoin or args.alone or args.replace_data or args.witness
+                or args.persistence == "none"):
+            die("--restore is for a new primary. It takes --role primary, --persistence aof or rdb, and not "
+                "--for-rejoin, --alone, --replace-data or --witness", 1)
+        backup_file, size = open_backup(args.restore)
     if args.for_rejoin:
         for network in args.network or []:
             name = network.split(",")[0].split(":")[0]
@@ -2093,7 +2269,10 @@ def cmd_up(args):
                 die("--for-rejoin requires a private container network", 1)
     conf = ensure_conf(args)
     if args.dry_run:
-        say(" ".join(shlex.quote(c) for c in init_cmd(args, conf)))
+        if args.restore is not None:
+            say(" ".join(shlex.quote(c) for c in restore_cmd(args, conf, size)) + " < " + shlex.quote(args.restore))
+        else:
+            say(" ".join(shlex.quote(c) for c in init_cmd(args, conf)))
         say(" ".join(shlex.quote(c) for c in run_cmd(args, conf)))
         return 0
     if args.persistence == "none":
@@ -2105,7 +2284,12 @@ def cmd_up(args):
         die("container %s exists. Run `valkeyduet down` first, then repeat this command. Nothing was changed"
             % args.name, 1)
     t0 = time.monotonic()
-    state = init_state(args, conf)
+    if args.restore is not None:
+        with backup_file:
+            expected = restore_data(args, conf, backup_file, size)
+        state = "restored"
+    else:
+        state = init_state(args, conf)
     p = subprocess.run(run_cmd(args, conf), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if p.returncode != 0:
         if args.alone:      # take the unused permission back
@@ -2122,6 +2306,8 @@ def cmd_up(args):
         say("Rejoin only. Local connections inside the container, no published ports. Review `valkeyduet rejoin`.")
         return 0
     result = report_start(args, t0, state)
+    if args.restore is not None:
+        report_restore(args, expected)
     if args.alone:
         say("Started without the peer, which was reported isolated under %s. The next start needs a new decision."
             % args.peer_fenced)
@@ -2448,6 +2634,9 @@ def main():
                    help="with --alone: attest that the other server is isolated, giving the incident or change ID")
     p.add_argument("--accept-data-loss", action="store_true",
                    help="with --alone: writes that only the other node has are given up")
+    p.add_argument("--restore", metavar="FILE",
+                   help="load this RDB backup into the empty data directory of a new primary, when both copies are lost. "
+                        "See docs/recovery.md")
     p.set_defaults(fn=cmd_up)
 
     p = sub.add_parser("quadlet", help="write a Podman Quadlet unit for this node")

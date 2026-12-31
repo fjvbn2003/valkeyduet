@@ -300,6 +300,215 @@ esac
         self.assertNotIn("init.sh", (self.root / "calls").read_text())
         self.assertFalse((self.data / "valkeyduet.alone").exists())
 
+    def restore(self, content, peer="Could not connect to Valkey at node-b:6379: Connection refused\n", rc=1,
+                size=None, loaded=5, expired=2, sync="exit 0"):
+        """Run restore.sh. Valkey is a stand-in that loads whatever does not say otherwise."""
+        def program(name, text):
+            path = self.root / name
+            path.write_text("#!/bin/sh\n" + text.replace("ROOT", str(self.root)))
+            path.chmod(0o700)
+        program("valkey-check-rdb", """grep -q '^VALKEY' "$1" && exit 0
+echo '--- RDB ERROR DETECTED ---'; echo '[offset 9] Unexpected EOF reading RDB file'
+echo "[additional info] Reading key 'private'"; exit 1
+""")
+        program("docker-entrypoint.sh", """cat > ROOT/server.conf
+if grep -q '^VALKEY999' ROOT/data/valkeyduet-restore/dump.rdb; then
+  echo "1:M 1 Jan 2026 00:00:00.000 # Can't handle RDB format version 999"; exit 1
+fi
+touch ROOT/serving
+while [ ! -e ROOT/stop ]; do sleep 0.05; done
+rm ROOT/serving ROOT/stop
+""")
+        program("sync", sync)
+        program("valkey-cli", """[ -e ROOT/serving ] || exit 1
+case "$*" in
+  *"--raw INFO") cat ROOT/info ;;
+  *"CONFIG SET appendonly yes")
+    mkdir ROOT/data/valkeyduet-restore/appendonlydir
+    echo 'file appendonly.aof.1.base.rdb seq 1 type b' > ROOT/data/valkeyduet-restore/appendonlydir/appendonly.aof.manifest
+    echo OK ;;
+  *"SHUTDOWN NOSAVE") touch ROOT/stop ;;
+esac
+""")
+        (self.conf / "admin.pw").write_text("only-used-for-a-local-dry-run")
+        (self.root / "info").write_text("loading:0\r\nrdb_last_load_keys_loaded:%d\r\nrdb_last_load_keys_expired:%d\r\n"
+                                        "aof_rewrite_in_progress:0\r\naof_rewrite_scheduled:0\r\n"
+                                        "aof_last_bgrewrite_status:ok\r\nexpired_keys:1\r\n"
+                                        "db0:keys=4,expires=1,avg_ttl=9,keys_with_volatile_items=3\r\n"
+                                        "db7:keys=1,expires=0,avg_ttl=0,keys_with_volatile_items=1\r\n"
+                                        % (loaded, expired))
+        text = tool["RESTORE_SH"].replace("/tmp/", str(self.root) + "/").replace("/data", str(self.data))
+        return subprocess.run(["sh", "-c", text.replace("/etc/valkeyduet", str(self.conf)), "restore",
+                               str(len(content) if size is None else size)], input=content, text=True,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=20,
+                              env=dict(os.environ, PATH=str(self.root) + ":" + os.environ["PATH"], REPLY=peer,
+                                       RESULT=str(rc)))
+
+    def empty_data(self):
+        self.file.unlink()
+        for path in self.manifest.parent.iterdir():
+            path.unlink()
+        self.manifest.parent.rmdir()
+
+    def test_restore_puts_the_kind_of_file_in_place_that_valkey_reads(self):
+        self.empty_data()
+        gone = {"peer": "Could not connect to Valkey at node-b:6379: Connection refused\n", "rc": 1}
+        for mode, other, name in (("aof", "rdb", "appendonlydir"), ("rdb", "aof", "dump.rdb")):
+            with self.subTest(persistence=mode):
+                self.settings(mode)
+                p = self.restore("VALKEY080 five keys")
+                self.assertEqual((p.returncode, p.stderr), (0, ""))
+                self.assertEqual(p.stdout, "restored 5 2 %d 4\n" % (mode == "aof"))
+                self.assertEqual(sorted(f.name for f in self.data.iterdir()), [name, "valkeyduet.conf"])
+                conf = (self.root / "server.conf").read_text().splitlines()
+                self.assertLess(conf.index("port 6379"), conf.index("port 0"))      # the later line counts
+                self.assertIn("appendonly no", conf)
+                # It starts as a new primary. Another --persistence would make Valkey start empty.
+                entry = self.root / "docker-entrypoint.sh"
+                entry.write_text('#!/bin/sh\ntouch "$RECORD"\n')
+                for wrong in (other, "none"):
+                    self.settings(wrong)
+                    self.refused(**gone)
+                self.settings(mode)
+                self.assertEqual(self.invoke("START_SH", **gone).returncode, 0)
+                self.record.unlink()
+                self.assertEqual(self.restore("VALKEY080 five keys").returncode, 3)     # now it is a node
+                self.file.unlink()
+                if mode == "aof":
+                    self.manifest.unlink()
+                    self.manifest.parent.rmdir()
+
+    def test_a_restore_that_fails_leaves_the_directory_empty(self):
+        self.empty_data()
+        self.settings("aof")
+        for says, content, more in (
+                ("[offset 9] Unexpected EOF", "nonsense", {}),
+                ("size of the file changed", "VALKEY080 five", {"size": 99}),
+                ("RDB format version 999", "VALKEY999 five keys", {}),
+                ("no key that is still valid, and 2 expired", "VALKEY080 five keys", {"loaded": 0}),
+                ("the other node answers", "VALKEY080 five keys", {"peer": PEER, "rc": 0}),
+                ("the other node answers", "VALKEY080 five keys", {"peer": "AUTH failed: WRONGPASS\n"}),
+                ("the other node answers", "VALKEY080 five keys", {"peer": "", "rc": 124})):
+            with self.subTest(says=says, more=more):
+                p = self.restore(content, **more)
+                self.assertEqual((p.returncode, p.stdout), (1, ""), p.stderr)
+                self.assertIn(says, p.stderr)
+                self.assertNotIn("private", p.stderr)
+                self.assertEqual(list(self.data.iterdir()), [])
+
+    def test_restore_keeps_other_files_and_takes_up_an_interrupted_run(self):
+        self.empty_data()
+        for name in ("dump.rdb", "appendonly.aof", ".hidden", "notes.txt"):
+            (self.data / name).write_text("precious")
+            p = self.restore("VALKEY080 five keys")
+            self.assertEqual((p.returncode, p.stdout), (3, "notempty\n"))
+            self.assertEqual((self.data / name).read_text(), "precious")
+            (self.data / name).unlink()
+        elsewhere = self.root / "elsewhere"
+        elsewhere.mkdir()
+        (elsewhere / "file").write_text("precious")
+        (self.data / "valkeyduet-restore").symlink_to(elsewhere)
+        self.assertEqual(self.restore("VALKEY080 five keys").returncode, 1)
+        self.assertEqual((elsewhere / "file").read_text(), "precious")
+        (self.data / "valkeyduet-restore").unlink()
+        # A host that lost power leaves part of the copy. A node must not start empty on it.
+        (self.data / "valkeyduet-restore").mkdir()
+        (self.data / "valkeyduet-restore" / "dump.rdb").write_text("VALK")
+        (self.data / "lost+found").mkdir()
+        for role in ("", "replicaof node-b 6379"):
+            p = self.invoke("INIT_SH", role, "0", "normal")
+            self.assertEqual((p.returncode, p.stdout), (3, "hasdata\n"))
+        p = self.restore("VALKEY080 five keys")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(sorted(f.name for f in self.data.iterdir()), ["appendonlydir", "lost+found", "valkeyduet.conf"])
+
+    def test_restore_can_be_repeated_after_a_kill_while_the_data_are_flushed(self):
+        self.empty_data()
+        for mode in ("aof", "rdb"):
+            with self.subTest(persistence=mode):
+                self.settings(mode)
+                self.assertEqual(self.restore("VALKEY080 five keys", sync="kill -KILL $PPID").returncode, -9)
+                self.assertEqual([f.name for f in self.data.iterdir()], ["valkeyduet-restore"])
+                self.assertEqual(self.invoke("INIT_SH", "", "0", "normal").stdout, "hasdata\n")
+                p = self.restore("VALKEY080 five keys")
+                self.assertEqual((p.returncode, p.stderr), (0, ""))
+                self.file.unlink()
+                if mode == "aof":
+                    self.manifest.unlink()
+                    self.manifest.parent.rmdir()
+
+    def test_restore_does_not_replace_a_node_that_started_in_the_meantime(self):
+        self.empty_data()
+        for mode, name in (("aof", "appendonlydir"), ("rdb", "dump.rdb")):
+            with self.subTest(persistence=mode):
+                self.settings(mode)
+                p = self.restore("VALKEY080 five keys", sync="echo live | tee ROOT/data/valkeyduet.conf > ROOT/data/" + name)
+                self.assertEqual((p.returncode, p.stdout), (1, ""))
+                self.assertIn("in the meantime", p.stderr)
+                self.assertEqual(sorted(f.name for f in self.data.iterdir()), [name, "valkeyduet.conf"])
+                for path in list(self.data.iterdir()):
+                    self.assertEqual(path.read_text(), "live\n")
+                    path.unlink()
+
+    def test_a_taken_address_is_not_reported_as_another_restore(self):
+        args = argparse.Namespace(restore="dump.rdb", name="node", runtime="docker", network=[], image="i", data="d")
+
+        def message(text):
+            p = subprocess.CompletedProcess([], 125, b"", text.encode())
+            with mock.patch.object(tool["subprocess"], "run", return_value=p), \
+                    contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as err, \
+                    self.assertRaises(SystemExit):
+                tool["restore_data"](args, "/conf", None, 9)
+            return err.getvalue()
+        self.assertIn("may still run", message('Conflict. The container name "/node-restore" is already in use by'))
+        self.assertIn("may still run", message('the container name "node-restore" is already in use by'))
+        self.assertIn("Address already in use", message("docker: failed to set up container networking: Address already in use\n\n"
+                                                        "Run 'docker run --help' for more information\n"))
+
+    def test_restore_is_for_a_new_primary_and_a_readable_file(self):
+        backup = self.root / "dump of may.rdb"
+        backup.write_text("VALKEY080 five keys")
+        os.mkfifo(str(self.root / "pipe"))
+        (self.root / "empty").touch()
+
+        def up(file, *more):
+            return subprocess.run([sys.executable, str(CLI), "up", "--announce", "node-a", "--peer", "node-b",
+                                   "--secret-file", str(self.conf / "secret"), "--dry-run", "--restore", str(file), *more],
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=20)
+        p = up(backup, "--role", "primary", "--network", "link:ip=10.0.0.1")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        first = p.stdout.splitlines()[0]
+        self.assertIn("--network link:ip=10.0.0.1 ", first)
+        self.assertTrue(first.endswith("/restore.sh 19 < '%s'" % backup), first)
+        for file in (self.root / "missing", self.root / "pipe", self.root / "empty", self.root, ""):
+            self.assertEqual(up(file, "--role", "primary").returncode, 1)
+        for wrong in (("--role", "replica"), ("--role", "primary", "--replace-data"), ("--role", "primary", "--witness"),
+                      ("--role", "primary", "--for-rejoin"), ("--role", "primary", "--persistence", "none"),
+                      ("--role", "primary", "--alone", "--peer-fenced", "INC-1", "--accept-data-loss")):
+            with self.subTest(options=wrong):
+                p = up(backup, *wrong)
+                self.assertEqual((p.returncode, p.stdout), (1, ""), p.stderr)
+
+    def test_the_restored_number_comes_from_the_running_server(self):
+        args = argparse.Namespace(restore="dump.rdb")
+        expected = (990, 1000, 1002)
+
+        def report(loaded, expired, now=2000):
+            info = "# Persistence\nrdb_last_load_keys_loaded:%s\nrdb_last_load_keys_expired:%s\n" % (loaded, expired)
+            out, err = io.StringIO(), io.StringIO()
+            with mock.patch.dict(tool["report_restore"].__globals__, ask=lambda *a: info,
+                                 facts=lambda *a: {"keys": now}), contextlib.redirect_stdout(out), \
+                    contextlib.redirect_stderr(err):
+                tool["report_restore"](args, expected)
+            return out.getvalue()
+        self.assertIn("restored 995 keys from dump.rdb, without 7 that had expired\n", report(995, 0))
+        self.assertNotIn("left now", report(995, 0))
+        self.assertIn("12 keys are left now", report(995, 0, 12))
+        for wrong in ((989, 0), (1001, 0), (0, 0), ("", 0)):
+            with self.subTest(wrong=wrong), self.assertRaises(SystemExit) as stop:
+                report(*wrong)
+            self.assertEqual(stop.exception.code, 1)
+
     def test_primary_cannot_come_back_with_missing_durable_storage(self):
         self.manifest.unlink()
         self.refused()

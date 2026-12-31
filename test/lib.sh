@@ -65,7 +65,7 @@ export VALKEYDUET_RUNTIME VALKEYDUET_IMAGE=$IMG VALKEYDUET_TEST_RUN=$RIG
 # their two volumes and the three vd- networks.
 rig_down() {
   local c
-  for c in ${RIG}-a ${RIG}-b ${RIG}-wipe ${RIG}-look ${RIG}-try; do $CT rm -f $c >/dev/null 2>&1; done
+  for c in ${RIG}-a ${RIG}-b ${RIG}-a-restore ${RIG}-wipe ${RIG}-look ${RIG}-try; do $CT rm -f $c >/dev/null 2>&1; done
   $CT volume rm ${RIG}-a-data ${RIG}-b-data >/dev/null 2>&1
   for c in ${RIG}-link ${RIG}-lan-a ${RIG}-lan-b; do $CT network rm $c >/dev/null 2>&1; done
   rm -rf "$WORK/conf-a" "$WORK/conf-b"

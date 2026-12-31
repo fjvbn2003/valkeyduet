@@ -108,6 +108,7 @@ bin/valkeyduet promote --plan
 하세요. 영속성, 복제, 포트 등의 관리 대상 설정은 `--extra-config`에서 제외하세요.
 시작 로그에 인증 정보가 들어갈 수 있으므로 공개하지 마세요. 역할 파일 없이
 스냅샷이나 AOF만 있는 디렉터리에는 새 주 노드를 초기화할 수 없습니다.
+백업을 불러오려면 [두 사본을 모두 잃었을 때](#both-copies-are-lost)를 보세요.
 
 <a id="restarting-the-only-remaining-node"></a>
 
@@ -144,6 +145,85 @@ bin/valkeyduet up --role primary --announce server-1 --peer server-2 \
 상대 노드에만 있는 쓰기가 무엇인지는 이 도구가 알 수 없습니다. 나중에 그 데이터를 찾으면
 아래 설명대로 `--for-rejoin`으로 열어 비교하세요. 빈 장비는 `up --role replica`로
 합류합니다. Quadlet을 쓴다면 유닛을 멈추고 두 번째 노드가 돌아올 때까지 `up`을 사용하세요.
+
+<a id="both-copies-are-lost"></a>
+
+## 두 사본을 모두 잃었을 때
+
+두 노드 모두 쓸 수 있는 데이터가 없을 때만 사용하세요. 한쪽 사본이라도 남아 있으면
+그 사본에서 시작합니다. `up --restore FILE`은 RDB 백업으로 새 주 노드를 만듭니다.
+
+백업은 실행 중인 노드에서 만들어 다른 장비에 보관하세요. 첫 명령이 스냅샷을 시작합니다.
+두 번째 명령에 `rdb_bgsave_in_progress:0`과 `rdb_last_bgsave_status:ok`가 나오면 파일을
+복사합니다. `podman`과 `docker` 중 노드를 실행하는 쪽을 쓰세요.
+
+```sh
+bin/valkeyduet cli bgsave
+bin/valkeyduet cli info persistence
+podman exec valkeyduet cat /data/dump.rdb > backup.rdb
+```
+
+`rejoin`이 남긴 스냅샷도 RDB 파일입니다. `/data/valkeyduet-backup/`에서 같은 방법으로
+복사하세요.
+
+상대 서버를 격리하거나 그쪽의 이전 노드가 다시 시작되지 않게 하세요. 그런 다음 한
+서버에서 빈 볼륨이나 빈 디렉터리로 복원합니다. 이전 디렉터리가 남아 있으면 지우지
+마세요.
+
+```sh
+bin/valkeyduet up --role primary --announce server-1 --peer server-2 \
+  --secret-file duet.secret --data /srv/valkeyduet-new --restore backup.rdb
+```
+
+```text
+loading backup.rdb (13024 bytes) in a temporary server
+loaded 1004 keys. If the start fails now, repeat the command without --restore
+node up as primary in 7651 ms (restored data, 1004 keys)
+restored 1004 keys from backup.rdb, without 1 that had expired
+Writes made after this backup are missing. The other node must join with an empty data directory.
+```
+
+`restored` 뒤의 키 수는 실행 중인 서버에서 읽은 값이고, 임시 서버에서 센 값과 비교합니다.
+맞지 않으면 종료 코드 1로 끝나고 노드는 확인할 수 있게 켜져 있습니다. 예상한 키 수와
+맞는지, 서비스 데이터가 맞는지 확인한 뒤 다른 노드를 빈 디렉터리로 시작하세요.
+
+```sh
+bin/valkeyduet up --role replica --announce server-2 --peer server-1 \
+  --secret-file duet.secret --data /srv/valkeyduet-new
+bin/valkeyduet verify --wait 60
+```
+
+이전 복제본의 디렉터리로 합류하면 안 됩니다. 복원한 데이터가 그 디렉터리의 데이터를
+덮어쓰는데, 그쪽이 더 최신일 수 있습니다.
+
+### 복원할 때 확인하는 것
+
+- 데이터 디렉터리가 비어 있어야 합니다. `lost+found`만 있어도 됩니다.
+- 상대 노드가 어떤 역할로든 응답하면 거부합니다. 로그인을 거절해도 마찬가지입니다.
+- 손상된 파일, 이 버전이 읽지 못하는 더 새로운 Valkey의 파일, 유효한 키가 없는 파일은
+  거부합니다. 그 뒤 디렉터리는 다시 비어 있습니다.
+- `backup.rdb`는 읽기만 합니다. 심볼릭 링크를 지정해도 됩니다.
+
+`--extra-config`도 이전과 똑같이 지정하세요. 예를 들어 데이터베이스를 16개보다 많이 쓴
+백업은 `databases` 설정이 없으면 읽지 못합니다.
+
+`dump.rdb`를 디렉터리에 직접 넣지 마세요. 기본값인 AOF를 쓰면 Valkey가 이 파일을
+무시하고 빈 상태로 시작합니다. `--restore`는 Valkey가 백업 내용으로 AOF를 쓰게 합니다.
+`--persistence rdb`이면 파일을 그대로 사용하고, `--persistence none`은 거부합니다.
+
+파일을 차례로 두 번 읽으므로 평소 시작보다 오래 걸립니다. 데이터가 크면
+`--start-timeout`을 늘리세요. AOF를 쓰면 디렉터리에 데이터 두 벌 정도의 빈 공간이
+필요합니다.
+
+명령이 중간에 끊기면 `--restore`를 붙여 같은 명령을 다시 실행하세요. Ctrl+C로 멈추면
+디렉터리가 다시 비므로, `--restore` 없이 `up`을 실행하면 빈 노드가 시작됩니다. 강제
+종료나 정전 뒤에는 `up`이 만들다 만 사본을 거부하고, `--restore`가 그 사본을 새로
+만듭니다. `--restore`가 다른 파일이 있다며 거부하면 다른 빈 디렉터리를 쓰세요. 데이터는
+읽었지만 포트가 사용 중이어서 시작만 실패한 경우라면 `down`을 실행하고 `--restore`
+없이 같은 명령을 다시 실행하세요.
+
+`quadlet`에는 `--restore`가 없습니다. `up`으로 복원하고 복제본을 시작한 다음
+[기존 설치 재시작](#기존-설치-재시작) 절차를 따르세요.
 
 <a id="returning-primary"></a>
 

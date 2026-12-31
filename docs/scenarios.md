@@ -690,6 +690,19 @@ is repeated on a promoted node. There the old primary also tries `--alone` and
 is refused, because the new one answers. A new empty replica and `rejoin` end
 the two parts. No numbers of this scenario are used here.
 
+### t19 Both copies are lost
+
+A pair with 1004 keys in two databases, one of them about to expire, is saved with
+`BGSAVE` and removed with its volumes. `up --restore` makes a new primary from the
+file, once with the append-only file and once with snapshots only. The scenario
+checks the number of keys, a binary value, an expiry time, the owner and mode of the
+files, a new replica, and a restart. Refused with an empty volume afterwards: a peer
+that answers, half a file, a missing last byte, one changed bit, a text file, and a
+file with RDB version 999. A volume with other data is refused and keeps them. One
+restore is killed half way: `up` refuses the volume and a second `--restore`
+completes. At the end the restored node rejoins after a promote, and the snapshot
+that `rejoin` kept is restored into another new pair.
+
 ### The load balancer examples (`test/routing.sh`)
 
 This script runs the files in `examples/routing/` and prints every address,

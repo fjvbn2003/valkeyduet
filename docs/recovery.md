@@ -119,6 +119,7 @@ owner-only configuration directory (0700) and private saved passwords
 `--extra-config`. Review startup logs privately as they may include
 configuration lines with credentials. An unmarked data directory that
 already contains a snapshot or AOF cannot initialize a new primary.
+To load a backup, see [Both copies are lost](#both-copies-are-lost).
 
 ## Restarting the only remaining node
 
@@ -157,6 +158,86 @@ The tool cannot tell which writes only the other node has. If its data turns
 up later, open it with `--for-rejoin` as described below and compare. An empty
 machine joins with `up --role replica`. For Quadlet, stop the unit and use `up`
 until the second node is back.
+
+## Both copies are lost
+
+Use this only when neither node has usable data. If one copy is left, start from
+that copy. `up --restore FILE` creates a new primary from an RDB backup.
+
+Take the backup from a running node and store it on another machine. The first
+command starts the snapshot. Wait until the second prints
+`rdb_bgsave_in_progress:0` and `rdb_last_bgsave_status:ok`, then copy the file.
+Use `podman` or `docker`, whichever runs the node.
+
+```sh
+bin/valkeyduet cli bgsave
+bin/valkeyduet cli info persistence
+podman exec valkeyduet cat /data/dump.rdb > backup.rdb
+```
+
+The snapshot that `rejoin` keeps is an RDB file too. Copy it out of
+`/data/valkeyduet-backup/` in the same way.
+
+Isolate the other server, or make sure that its old node cannot start. Then
+restore on one server, with an empty volume or directory. Keep the old
+directories if they still exist.
+
+```sh
+bin/valkeyduet up --role primary --announce server-1 --peer server-2 \
+  --secret-file duet.secret --data /srv/valkeyduet-new --restore backup.rdb
+```
+
+```text
+loading backup.rdb (13024 bytes) in a temporary server
+loaded 1004 keys. If the start fails now, repeat the command without --restore
+node up as primary in 7651 ms (restored data, 1004 keys)
+restored 1004 keys from backup.rdb, without 1 that had expired
+Writes made after this backup are missing. The other node must join with an empty data directory.
+```
+
+The number after `restored` comes from the running server. It is compared with the count of
+the temporary server. If they do not fit, the command ends with 1 and the node
+stays up for inspection. Compare the number with what you expect, check the
+application data, and then start the other node with an empty directory.
+
+```sh
+bin/valkeyduet up --role replica --announce server-2 --peer server-1 \
+  --secret-file duet.secret --data /srv/valkeyduet-new
+bin/valkeyduet verify --wait 60
+```
+
+An old replica directory must not join. It would copy the restored data over its
+own, which may be newer.
+
+### What the restore checks
+
+- The data directory must be empty. Only `lost+found` is allowed.
+- A peer that answers is refused, in any role. So is a peer that refuses the login.
+- A damaged file, a file from a newer Valkey that this version cannot load, and a
+  file without a valid key are refused. The directory is empty again afterwards.
+- `backup.rdb` is only read. A symlink to it works.
+
+Pass the same `--extra-config` as before. A backup that uses more than 16
+databases, for example, does not load without the `databases` setting.
+
+Do not put `dump.rdb` into the directory by hand. With the append-only file, which
+is the default, Valkey ignores it and starts empty. `--restore` has Valkey write an
+append-only file from the backup. With `--persistence rdb` the file itself is used.
+`--persistence none` is refused.
+
+The file is loaded twice, one after the other, so a restore takes longer than a
+normal start. Raise `--start-timeout` for large data. With the append-only file the
+directory needs free space for about two copies of the data.
+
+If the command is interrupted, repeat it with `--restore`. After Ctrl+C the directory
+is empty again, and `up` without `--restore` would start an empty node. After a kill
+or a power failure `up` refuses the unfinished copy, and `--restore` replaces it. If
+`--restore` is refused because of other files, use another empty directory. If the
+data were loaded and only the start failed, for example because the port was
+taken, run `down` and repeat the command without `--restore`.
+
+`quadlet` has no `--restore`. Restore with `up` and start the replica. Then follow
+[Restarting an existing installation](#restarting-an-existing-installation).
 
 ## Bringing back the old primary
 

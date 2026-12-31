@@ -5,7 +5,7 @@
 set -u
 cd "$(dirname "$0")/.." || exit 2
 # Check the whole selection before creating a sandbox or contacting the runtime.
-scenarios=(t01 t02 t03 t04 t05 t06 t07 t08 t09 t10 t11 t12 t13 t14 t15 t16 t17 t18)
+scenarios=(t01 t02 t03 t04 t05 t06 t07 t08 t09 t10 t11 t12 t13 t14 t15 t16 t17 t18 t19)
 [ "$#" -gt 0 ] || set -- "${scenarios[@]}"
 for requested in "$@"; do
   found=0
@@ -776,6 +776,123 @@ t18() { echo "== t18 the only remaining primary restarts while the other server 
   open_returning_primary || return
   Va rejoin --yes --no-diff >/dev/null; rc=$?
   [ $rc = 0 ] && check "verify says IDENTICAL after the rejoin" Va verify --wait 30 || bad "rejoin (rc=$rc)"
+}
+
+# lose NODE...: remove a node with its volume and its configuration
+lose() { local n; for n in "$@"; do $CT rm -f "$RIG-$n" >/dev/null; $CT volume rm "$RIG-$n-data" >/dev/null; rm -rf "$WORK/conf-$n"; done; }
+# save_rdb NODE FILE: a new snapshot, copied out of the container the way an operator would
+save_rdb() {
+  local before
+  before=$(inf "$1" rdb_saves); q "$1" bgsave >/dev/null
+  for _ in $(seq 50); do [ "$(inf "$1" rdb_saves)" -gt "$before" ] && break; sleep 0.2; done
+  $CT exec "$RIG-$1" cat /data/dump.rdb > "$2"
+}
+# on_volume COMMAND: a shell command with A's data volume at /data. No network, no Valkey.
+on_volume() { $CT run --rm --network none --name "$RIG-look" --entrypoint sh -v "$RIG-a-data:/data" "$IMG" -c "$1"; }
+data_files() { on_volume 'ls -A /data' | tr '\n' ' '; }
+# restore_refused TEXT PATTERN FILE [options]: --restore has to fail with this message and leave the volume empty
+restore_refused() {
+  local text=$1 pattern=$2 file=$3 out rc
+  shift 3
+  out=$(node_up a primary --restore "$file" "$@" 2>&1); rc=$?
+  if [ $rc = 1 ] && echo "$out" | grep -q -- "$pattern" && [ -z "$(data_files)" ] && ! $CT inspect "$RIG-a" >/dev/null 2>&1; then
+    ok "refused, the volume is empty and no node runs: $text"; echo "$out" | tail -n 1 | sed 's/^/  | /'
+  else bad "$text (rc=$rc, files: $(data_files)): $out"; fi
+}
+
+t19() { echo "== t19 both copies are lost, and an RDB backup goes into a new pair"
+  local out rc mode f="$WORK/backup.rdb" bin='a\x00b\xff' args only
+  for mode in aof rdb; do
+    echo "  -- --persistence $mode"
+    fresh --persistence $mode || return
+    fill a 1000 base:
+    q a eval "redis.call('SET', 'bin', '$bin') redis.call('HSET', 'h', 'f', 'v') redis.call('SELECT', 3) redis.call('SET', 'db3', 'x')" 0 >/dev/null
+    q a set keep v ex 3600 >/dev/null; q a set gone v ex 4 >/dev/null
+    save_rdb a "$f"; q a set after-the-backup 1 >/dev/null
+    [ "$(q a exists gone)" = 1 ] || { bad "the short-lived key expired before the snapshot"; return; }
+    lose a b; sleep 5
+    out=$(node_up a primary --restore "$f" 2>&1); rc=$?; echo "$out" | sed "s#$WORK#.work#g; s/^/  | /"
+    [ $rc = 0 ] && echo "$out" | grep -q 'restored 1004 keys from .*, without 1 that had expired' && ok "up --restore reports the 1004 keys that were valid, and the one that expired" || { bad "up --restore (rc=$rc)"; return; }
+    # shellcheck disable=SC2016
+    [ "$(q a dbsize)" = 1003 ] && [ "$(q a -n 3 get db3)" = x ] && [ "$(q a eval "return redis.call('GET', 'bin') == '$bin' and 1 or 0" 0)" = 1 ] && [ "$(q a ttl keep)" -gt 3000 ] && [ "$(q a exists after-the-backup)" = 0 ] && ok "content, database number and expiry came back" || bad "restored content"
+    out=$($CT exec "$RIG-a" sh -c 'find /data ! -user valkey; find /data -type f ! -perm 600; ls -A /data | tr "\n" " "')
+    [ "$mode" = aof ] && args='appendonlydir valkeyduet.conf ' || args='dump.rdb valkeyduet.conf '
+    [ "$out" = "$args" ] && ok "the files belong to valkey, have mode 600 and are the expected ones: $out" || bad "files: $out"
+    node_up b replica >/dev/null 2>&1 && wait_healthy && check "a replica that starts empty copies it, verify says IDENTICAL" Va verify --wait 30 || bad "replica"
+    q a set new 1 >/dev/null; same_offset 10
+    $CT restart -t 20 "$RIG-a" >/dev/null; $P until a 30 PONG ping >/dev/null
+    wait_healthy && [ "$(q a dbsize)" = 1004 ] && ok "the restored primary restarts with its keys and a new write" || bad "restart: $(q a dbsize) keys"
+    out=$(node_up a primary --restore "$f" 2>&1); rc=$?
+    [ $rc = 1 ] && [ "$(q a dbsize)" = 1004 ] && ok "--restore on the running node changes nothing" || bad "running node (rc=$rc): $out"
+    Va down >/dev/null
+    out=$(node_up a primary --restore "$f" 2>&1); rc=$?
+    [ $rc = 1 ] && echo "$out" | grep -q 'belongs to a node' && ok "--restore on a volume with a role is refused" || bad "volume in use (rc=$rc): $out"
+    node_up a primary >/dev/null 2>&1 && wait_healthy && [ "$(q a dbsize)" = 1004 ] && ok "that volume still has all its keys" || bad "volume after the refusal"
+  done
+
+  echo "  -- the other node is still there"
+  UP_EXTRA=''
+  lose a
+  restore_refused "the peer answers" 'the other node answers' "$f"
+  lose b
+
+  echo "  -- files that cannot be loaded"
+  python3 - "$f" "$WORK" <<'PY'
+import sys
+data, out = open(sys.argv[1], "rb").read(), sys.argv[2]
+def write(name, text):
+    with open(out + "/" + name, "wb") as f:
+        f.write(text)
+write("half.rdb", data[:len(data) // 2])
+write("tail.rdb", data[:-1])
+write("flipped.rdb", data[:-60] + bytes([data[-60] ^ 1]) + data[-59:])
+write("text.rdb", b"not a snapshot\n" * 20)
+# No checksum, so that only the version is wrong.
+write("newer.rdb", data[:6] + b"999" + data[9:-8] + bytes(8))
+PY
+  # the volume of the last attempt is still there and empty
+  restore_refused "half of the file" 'damaged' "$WORK/half.rdb"
+  restore_refused "the last byte is missing" 'damaged' "$WORK/tail.rdb"
+  restore_refused "one bit differs" 'damaged' "$WORK/flipped.rdb"
+  restore_refused "not an RDB file" 'damaged or not an RDB file' "$WORK/text.rdb"
+  restore_refused "a newer RDB version" 'RDB format version 999' "$WORK/newer.rdb"
+  restore_refused "a newer RDB version with --persistence rdb" 'RDB format version 999' "$WORK/newer.rdb" --persistence rdb
+
+  echo "  -- a volume that is not empty"
+  on_volume 'echo precious > /data/dump.rdb'
+  out=$(node_up a primary --restore "$f" 2>&1); rc=$?
+  [ $rc = 1 ] && [ "$(on_volume 'cat /data/dump.rdb')" = precious ] && ok "other data are refused and stay: $(echo "$out" | tail -n 1)" || bad "foreign data (rc=$rc): $out"
+  on_volume 'rm /data/dump.rdb'
+
+  echo "  -- the restore is killed half way"
+  # The same container as in \`up --restore\`, but its input stops in the middle.
+  args=$(node_up a primary --restore "$f" --dry-run | head -n 1); args=${args% < *}
+  # shellcheck disable=SC2086
+  { head -c 1000 "$f"; sleep 20; } | $args >/dev/null 2>&1 &
+  for _ in $(seq 50); do $CT exec "$RIG-a-restore" test -s /data/valkeyduet-restore/dump.rdb 2>/dev/null && break; sleep 0.2; done
+  out=$(node_up a primary --restore "$f" 2>&1); rc=$?
+  [ $rc = 1 ] && echo "$out" | grep -q 'may still run' && ok "a second --restore at the same time is refused" || bad "two restores (rc=$rc): $out"
+  $CT kill -s KILL "$RIG-a-restore" >/dev/null; wait
+  [ "$(data_files)" = "valkeyduet-restore " ] || bad "files after the kill: $(data_files)"
+  out=$(node_up a primary 2>&1); rc=$?
+  [ $rc = 1 ] && echo "$out" | grep -q 'interrupted --restore' && ok "up without --restore does not start empty on it" || bad "up after the kill (rc=$rc): $out"
+  ln -sf backup.rdb "$WORK/latest.rdb"
+  out=$(node_up a primary --restore "$WORK/latest.rdb" 2>&1); rc=$?
+  [ $rc = 0 ] && [ "$(q a dbsize)" = 1003 ] && ok "the same command again completes, here through a symlink" || bad "second attempt (rc=$rc): $out"
+
+  echo "  -- the snapshot that rejoin kept"
+  node_up b replica >/dev/null 2>&1 && wait_healthy || { bad "replica"; return; }
+  linkcut; q a set only-a:1 1 >/dev/null; $CT kill -s KILL "$RIG-a" >/dev/null; linkheal
+  promote_disconnected || return
+  q b set only-b:1 1 >/dev/null
+  open_returning_primary || return
+  Va rejoin --yes --no-diff >/dev/null || { bad "rejoin of the restored node"; return; }
+  check "the restored node rejoins, verify says IDENTICAL" Va verify --wait 30
+  only=$($CT exec "$RIG-a" sh -c 'ls /data/valkeyduet-backup')
+  $CT exec "$RIG-a" cat "/data/valkeyduet-backup/$only" > "$f"
+  lose a b
+  out=$(node_up a primary --restore "$f" 2>&1); rc=$?; echo "$out" | tail -n 2 | sed "s#$WORK#.work#g; s/^/  | /"
+  [ $rc = 0 ] && [ "$(q a exists only-a:1)" = 1 ] && [ "$(q a exists only-b:1)" = 0 ] && ok "it opens as a new primary with the write that only the old primary had" || bad "snapshot of rejoin (rc=$rc)"
 }
 
 echo "valkeyduet scenarios: $($CT --version), image $IMG, $(date -u +%FT%TZ)"

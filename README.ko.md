@@ -267,7 +267,7 @@ bin/valkeyduet check --prometheus --max-lag-bytes 1048576
 | 명령 | 하는 일 |
 |---|---|
 | `secret` | `--secret-file`에 쓸 무작위 비밀값을 출력합니다. |
-| `up --role primary\|replica --peer HOST[:PORT] --secret-file F` | 이 노드의 컨테이너를 띄웁니다. `--dry-run`은 `podman run`이나 `docker run` 줄만 출력합니다. `--alone`은 [하나 남은 주 노드](docs/recovery.ko.md#restarting-the-only-remaining-node)를 시작합니다. |
+| `up --role primary\|replica --peer HOST[:PORT] --secret-file F` | 이 노드의 컨테이너를 띄웁니다. `--dry-run`은 `podman run`이나 `docker run` 줄만 출력합니다. `--alone`은 [하나 남은 주 노드](docs/recovery.ko.md#restarting-the-only-remaining-node)를 시작합니다. `--restore FILE`은 새 주 노드에 [RDB 백업](docs/recovery.ko.md#both-copies-are-lost)을 넣습니다. |
 | `quadlet ...` | 같은 컨테이너를 Podman Quadlet 유닛으로 씁니다. |
 | `down` | 컨테이너를 멈추고 지웁니다. 데이터와 설정은 남습니다. |
 | `check [--json] [--max-lag-bytes N]` | 읽기 전용 복제 상태 점검. `--prometheus` 출력도 지원합니다. |
@@ -307,6 +307,7 @@ bin/valkeyduet check --prometheus --max-lag-bytes 1048576
 | primary가 사라졌다 | replica에서 [수동 복구](docs/recovery.ko.md) | replica가 받지 못한 만큼(t03) |
 | 하나 남은 주 노드를 재시작해야 함 | 격리 기록과 함께 [`up --alone`](docs/recovery.ko.md#restarting-the-only-remaining-node), 또는 다른 장비에 빈 복제본부터 시작 | 사라진 노드에만 있는 쓰기는 포기 |
 | 승격 뒤 이전 주 노드 복귀 | [`up --for-rejoin`](docs/recovery.ko.md#returning-primary)으로 차이를 확인한 후 `rejoin --yes` | 이전 주 노드에만 있는 키를 스냅샷으로 보관한 뒤 교체 |
+| 두 사본을 모두 잃음 | 한 노드에서 [`up --restore FILE`](docs/recovery.ko.md#both-copies-are-lost), 다른 노드는 빈 복제본으로 시작 | 백업 뒤의 쓰기 전부 |
 
 ### switch
 

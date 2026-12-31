@@ -12,7 +12,7 @@ from pathlib import Path
 
 TOOL = "valkeyduet"
 PREFIX = "vd"
-CONTAINERS = "a b wipe look try".split()
+CONTAINERS = "a b a-restore wipe look try".split()
 VOLUMES = "a-data b-data".split()
 NETWORKS = "link lan-a lan-b".split()
 UNITS = ("b",)
