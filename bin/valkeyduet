@@ -202,13 +202,12 @@ if [ -z "$r" ] && [ "$mode" = normal ]; then
   elif [ "$alone" = yes ]; then
     # The same answers count as an outage as in promote. A failed login or an unknown name does not.
     [ "$rc" = 1 ] || refuse "The peer answered. Inspect it and start without --alone."
-    said=$(printf '%s\n' "$reply" | tr -d '\r')
-    case "$said" in
-      "Could not connect to Valkey at $PEER_HOST:$PEER_PORT: "*) said=${said##*: } ;;
-      *) said= ;;
-    esac
-    case "$said" in
-      "Connection timed out"|"Connection refused"|"No route to host"|"Network is unreachable") ;;
+    # Command substitution removes the final LF. Allow one trailing CR, but no extra diagnostics.
+    cr=$(printf '\r')
+    prefix="Could not connect to Valkey at $PEER_HOST:$PEER_PORT: "
+    case "${reply%"$cr"}" in
+      "${prefix}Connection timed out"|"${prefix}Connection refused") ;;
+      "${prefix}No route to host"|"${prefix}Network is unreachable") ;;
       *) refuse "Cannot confirm that the peer is unreachable. Check access to it first." ;;
     esac
     if [ "$PERSISTENCE" = rdb ]; then

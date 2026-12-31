@@ -203,7 +203,10 @@ class Startup(unittest.TestCase):
         for reply in (dict(peer=PEER), dict(peer=PEER.replace("role:slave", "role:master")),
                       dict(peer="AUTH failed: WRONGPASS\n", rc=1), dict(peer="", rc=124), dict(peer="", rc=1),
                       dict(peer=gone + "Name or service not known\n", rc=1),
-                      dict(peer=gone.replace("node-b", "node-c") + "Connection refused\n", rc=1)):
+                      dict(peer=gone.replace("node-b", "node-c") + "Connection refused\n", rc=1),
+                      dict(peer=gone + "temporary lookup failure: Connection refused\n", rc=1),
+                      dict(peer=gone + "Connection refused\n" + gone + "Connection timed out\n", rc=1),
+                      dict(peer=gone + "Connection\r refused\n", rc=1)):
             with self.subTest(reply=reply):
                 self.invoke("INIT_SH", "", "0", "alone")
                 self.refused("alone", **reply)
